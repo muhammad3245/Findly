@@ -1,5 +1,9 @@
 package com.findly.app.features.dashboard
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,6 +30,7 @@ import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -78,6 +83,29 @@ fun DashboardScreen(
     val connectivity by vm.engine.locationSyncManager.connectivity.collectAsStateWithLifecycle()
     val isRinging by vm.engine.acousticFinder.isRinging.collectAsStateWithLifecycle()
     val requester by vm.engine.acousticFinder.activeRequester.collectAsStateWithLifecycle()
+    val inspector = vm.engine.compatibilityInspector
+    val needsPermissions = !inspector.hasBtPermissions() || !inspector.hasFineLocation()
+
+    val permLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        vm.refreshCapabilities()
+        vm.engine.startPassiveEcosystem()
+        vm.showBanner("Permissions updated — radios active")
+    }
+    val allPermissions = buildList {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            add(Manifest.permission.BLUETOOTH_SCAN)
+            add(Manifest.permission.BLUETOOTH_ADVERTISE)
+            add(Manifest.permission.BLUETOOTH_CONNECT)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            add(Manifest.permission.NEARBY_WIFI_DEVICES)
+            add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        add(Manifest.permission.ACCESS_FINE_LOCATION)
+        add(Manifest.permission.CAMERA)
+    }.toTypedArray()
 
     Column(
         modifier = Modifier
@@ -96,6 +124,26 @@ fun DashboardScreen(
                 CircleIconButton(Icons.Rounded.Add, "Pair Device", onOpenPairing)
             }
         )
+
+        if (needsPermissions) {
+            CleanCard(subtle = true) {
+                OverlineLabel("Action Needed")
+                Text(
+                    text = "Allow Bluetooth, Wi-Fi & Location",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = palette.textPrimary
+                )
+                Text(
+                    text = "Android requires these permissions before Findly can discover or connect to your brother's phone.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.textSecondary
+                )
+                PrimaryButton(
+                    text = "Allow Finding Permissions",
+                    onClick = { permLauncher.launch(allPermissions) }
+                )
+            }
+        }
 
         // Active acoustic alert banner on Device
         if (isRinging) {
@@ -165,6 +213,7 @@ fun DashboardScreen(
             PairedDeviceOverviewCard(
                 device = currentDevice,
                 onFindNearby = onOpenFindNearby,
+                onPlaySound = { vm.triggerPlaySound(currentDevice) },
                 onLastLocation = onOpenLocationMap,
                 onOpenDetails = { onOpenDeviceDetails(currentDevice.deviceId) }
             )
@@ -289,6 +338,7 @@ fun DashboardScreen(
 private fun PairedDeviceOverviewCard(
     device: PairedDeviceEntity,
     onFindNearby: () -> Unit,
+    onPlaySound: () -> Unit,
     onLastLocation: () -> Unit,
     onOpenDetails: () -> Unit
 ) {
@@ -389,12 +439,23 @@ private fun PairedDeviceOverviewCard(
             icon = Icons.Rounded.Radar,
             onClick = onFindNearby
         )
-        SecondaryButton(
-            text = "Last Known Location",
-            icon = Icons.Rounded.LocationOn,
-            onClick = onLastLocation,
-            modifier = Modifier.fillMaxWidth()
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            SecondaryButton(
+                text = "Ring Phone",
+                icon = Icons.Rounded.VolumeUp,
+                onClick = onPlaySound,
+                modifier = Modifier.weight(1f)
+            )
+            SecondaryButton(
+                text = "Location Map",
+                icon = Icons.Rounded.LocationOn,
+                onClick = onLastLocation,
+                modifier = Modifier.weight(1f)
+            )
+        }
     }
 }
 

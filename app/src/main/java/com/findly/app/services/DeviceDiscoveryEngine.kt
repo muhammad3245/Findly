@@ -28,7 +28,9 @@ import com.findly.app.features.wifi.WifiLocalNetworkManager
 import com.findly.app.security.FindlyCrypto
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -36,6 +38,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
@@ -81,6 +84,7 @@ class DeviceDiscoveryEngine(
     private var sessionStartMs: Long = 0L
     private var initialDistanceMeters: Float? = null
     private var lastLoggedTech: DiscoveryTechnology? = null
+    private var heartbeatJob: Job? = null
 
     val assessment: StateFlow<UnifiedDiscoveryAssessment> = combine(
         bleManager.result,
@@ -131,6 +135,55 @@ class DeviceDiscoveryEngine(
     init {
         locationSyncManager.startMonitoringConnectivity()
         wireSharingCallbacks()
+        startPassiveEcosystem()
+    }
+
+    /**
+     * Automatically starts local Wi-Fi NSD/TCP listener, BLE advertising (if permitted),
+     * and Nearby advertising so paired phones can find each other as soon as the app is open.
+     */
+    fun startPassiveEcosystem() {
+        scope.launch {
+            val s = preferences.settingsFlow.first()
+            if (s.deviceRole != com.findly.app.data.DeviceRole.FINDER) {
+                wifiLocalManager.startServerAndRegisterNsd()
+                bleManager.startAdvertisingAndGattServer()
+                nearbyManager.startAdvertising()
+            }
+        }
+    }
+
+    /**
+     * Lightweight auto-ping loop while the app is open so paired devices
+     * automatically transition from OFFLINE -> ONLINE when reachable on the same Wi-Fi.
+     */
+    fun startAutoHeartbeat(targetDeviceId: String?) {
+        heartbeatJob?.cancel()
+        if (targetDeviceId == null) {
+            wifiLocalManager.startDiscovery(null)
+            return
+        }
+        wifiLocalManager.startDiscovery(targetDeviceId)
+        heartbeatJob = scope.launch {
+            while (isActive) {
+                wifiLocalManager.startServerAndRegisterNsd()
+                wifiLocalManager.pingRemote(targetDeviceId)
+                // Mark offline if no sync for > 25s
+                val dev = dao.getDeviceOnce(targetDeviceId)
+                if (dev != null && dev.lastConnectionState == ConnectionState.ONLINE) {
+                    val last = dev.lastSyncMs ?: 0L
+                    if (System.currentTimeMillis() - last > 25_000L) {
+                        dao.updateDevice(dev.copy(lastConnectionState = ConnectionState.OFFLINE))
+                    }
+                }
+                delay(6_000L)
+            }
+        }
+    }
+
+    fun stopAutoHeartbeat() {
+        heartbeatJob?.cancel()
+        heartbeatJob = null
     }
 
     private fun wireSharingCallbacks() {
@@ -201,7 +254,40 @@ class DeviceDiscoveryEngine(
             }
         }
 
-        wifiLocalManager.setCallbacks(telemetryProvider, onRemoteTelemetry, onPlaySound)
+        val onIncomingPair: (String, String, String, String) -> Unit = { senderId, senderName, senderModel, token ->
+            scope.launch(Dispatchers.IO) {
+                val secret = crypto.deriveSharedSecretHex(senderId, token)
+                crypto.storeSharedSecret(senderId, secret)
+                val entity = PairedDeviceEntity(
+                    deviceId = senderId,
+                    displayName = senderName,
+                    modelName = senderModel,
+                    pairedAtMs = System.currentTimeMillis(),
+                    lastSeenMs = System.currentTimeMillis(),
+                    lastSyncMs = System.currentTimeMillis(),
+                    lastConnectionState = ConnectionState.ONLINE
+                )
+                dao.upsertDevice(entity)
+                dao.insertTimelineEvent(
+                    ConnectionTimelineEntity(
+                        deviceId = senderId,
+                        eventType = "PAIRED",
+                        isRecorded = true,
+                        detail = "Mutual 2-way pairing accepted from $senderName",
+                        timestampMs = System.currentTimeMillis()
+                    )
+                )
+                preferences.setSelectedDeviceId(senderId)
+            }
+        }
+
+        wifiLocalManager.setCallbacks(
+            localNameProvider = { "${Build.MANUFACTURER} ${Build.MODEL}".trim() },
+            telemetryProvider = telemetryProvider,
+            onRemoteTelemetry = onRemoteTelemetry,
+            onPlaySoundRequested = onPlaySound,
+            onIncomingPairAccepted = onIncomingPair
+        )
         nearbyManager.setCallbacks(telemetryProvider, onRemoteTelemetry, onPlaySound)
         bleManager.setSoundRequestHandler(onPlaySound)
     }

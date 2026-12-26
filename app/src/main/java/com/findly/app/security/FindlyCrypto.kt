@@ -91,9 +91,19 @@ class FindlyCrypto(context: Context) {
         )
         prefs.edit()
             .putString(KEY_ACTIVE_PAIRING_TOKEN, token)
+            .putString(KEY_ACTIVE_PAIRING_CODE, shortCode)
             .putLong(KEY_ACTIVE_PAIRING_EXP, expiresAt)
             .apply()
         return payload
+    }
+
+    fun getValidActivePairingToken(codeOrToken: String): String? {
+        val token = prefs.getString(KEY_ACTIVE_PAIRING_TOKEN, null) ?: return null
+        val code = prefs.getString(KEY_ACTIVE_PAIRING_CODE, null) ?: return null
+        val exp = prefs.getLong(KEY_ACTIVE_PAIRING_EXP, 0L)
+        if (System.currentTimeMillis() > exp) return null
+        val clean = codeOrToken.trim()
+        return if (clean == token || clean.equals(code, ignoreCase = true)) token else null
     }
 
     fun encodePairingUri(payload: PairingPayload): String {
@@ -237,6 +247,7 @@ class FindlyCrypto(context: Context) {
     companion object {
         private const val KEY_LOCAL_DEVICE_ID = "local_device_id"
         private const val KEY_ACTIVE_PAIRING_TOKEN = "active_pairing_token"
+        private const val KEY_ACTIVE_PAIRING_CODE = "active_pairing_code"
         private const val KEY_ACTIVE_PAIRING_EXP = "active_pairing_exp"
     }
 }

@@ -77,6 +77,7 @@ class FindlyViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _capabilities = MutableStateFlow<List<HardwareCapabilityItem>>(emptyList())
     val capabilities: StateFlow<List<HardwareCapabilityItem>> = _capabilities.asStateFlow()
+    val discoveredWifiPeers = engine.wifiLocalManager.discoveredPeers
 
     private val _activePairingSession = MutableStateFlow<PairingPayload?>(null)
     val activePairingSession: StateFlow<PairingPayload?> = _activePairingSession.asStateFlow()
@@ -86,6 +87,63 @@ class FindlyViewModel(application: Application) : AndroidViewModel(application) 
 
     init {
         refreshCapabilities()
+        viewModelScope.launch {
+            selectedDevice.collect { dev ->
+                engine.startAutoHeartbeat(dev?.deviceId)
+            }
+        }
+    }
+
+    fun startPairingDiscovery() {
+        engine.startPassiveEcosystem()
+        engine.wifiLocalManager.startDiscovery(null)
+    }
+
+    fun pairOverWifiWithCode(
+        codeOrToken: String,
+        targetPrefix: String?,
+        customName: String,
+        allowLocation: Boolean,
+        allowBle: Boolean,
+        allowWifi: Boolean,
+        allowSound: Boolean,
+        onResult: (Result<PairedDeviceEntity>) -> Unit
+    ) {
+        viewModelScope.launch {
+            val res = engine.wifiLocalManager.sendPairingHandshake(codeOrToken, targetPrefix)
+            if (res.isFailure) {
+                onResult(Result.failure(res.exceptionOrNull()!!))
+                return@launch
+            }
+            val resp = res.getOrThrow()
+            val secret = crypto.deriveSharedSecretHex(resp.deviceId, resp.token)
+            crypto.storeSharedSecret(resp.deviceId, secret)
+            val entity = PairedDeviceEntity(
+                deviceId = resp.deviceId,
+                displayName = customName.ifBlank { resp.deviceName },
+                modelName = resp.modelName,
+                pairedAtMs = System.currentTimeMillis(),
+                lastSeenMs = System.currentTimeMillis(),
+                lastSyncMs = System.currentTimeMillis(),
+                allowLocationSharing = allowLocation,
+                allowBleDiscovery = allowBle,
+                allowWifiDiscovery = allowWifi,
+                allowSoundRequests = allowSound,
+                lastConnectionState = ConnectionState.ONLINE
+            )
+            dao.upsertDevice(entity)
+            dao.insertTimelineEvent(
+                ConnectionTimelineEntity(
+                    deviceId = entity.deviceId,
+                    eventType = "PAIRED",
+                    isRecorded = true,
+                    detail = "Mutual 2-way Wi-Fi pairing completed",
+                    timestampMs = System.currentTimeMillis()
+                )
+            )
+            prefs.setSelectedDeviceId(entity.deviceId)
+            onResult(Result.success(entity))
+        }
     }
 
     fun refreshCapabilities() {
@@ -142,6 +200,10 @@ class FindlyViewModel(application: Application) : AndroidViewModel(application) 
                 lastConnectionState = ConnectionState.OFFLINE
             )
             dao.upsertDevice(entity)
+            // Also attempt 2-way handshake over local Wi-Fi so the other phone pairs automatically
+            launch {
+                engine.wifiLocalManager.sendPairingHandshake(payload.token, payload.deviceId.take(8))
+            }
             dao.insertTimelineEvent(
                 ConnectionTimelineEntity(
                     deviceId = entity.deviceId,

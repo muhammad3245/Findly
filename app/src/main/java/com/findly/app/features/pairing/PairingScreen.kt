@@ -27,9 +27,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -46,7 +49,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -56,6 +61,7 @@ import com.findly.app.designsystem.CircleIconButton
 import com.findly.app.designsystem.CleanCard
 import com.findly.app.designsystem.FindlyMonoFontFamily
 import com.findly.app.designsystem.FindlyPageHeader
+import com.findly.app.designsystem.HelpBadge
 import com.findly.app.designsystem.LocalFindlyPalette
 import com.findly.app.designsystem.OverlineLabel
 import com.findly.app.designsystem.PillTone
@@ -75,15 +81,20 @@ fun PairingScreen(
     val palette = LocalFindlyPalette.current
     val context = LocalContext.current
     val session by vm.activePairingSession.collectAsStateWithLifecycle()
+    val wifiPeers by vm.discoveredWifiPeers.collectAsStateWithLifecycle()
 
-    var mode by remember { mutableStateOf("SHOW_QR") } // SHOW_QR or SCAN_QR
-    var scannedUri by remember { mutableStateOf("") }
+    var mode by remember { mutableStateOf("SHOW_CODE") } // SHOW_CODE or CONNECT
+    var showCamera by remember { mutableStateOf(false) }
+    var codeOrUri by remember { mutableStateOf("") }
+    var selectedPrefix by remember { mutableStateOf<String?>(null) }
     var customName by remember { mutableStateOf("") }
     var allowLocation by remember { mutableStateOf(true) }
     var allowBle by remember { mutableStateOf(true) }
     var allowWifi by remember { mutableStateOf(true) }
     var allowSound by remember { mutableStateOf(true) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    var isPairing by remember { mutableStateOf(false) }
+
     var hasCameraPerm by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
@@ -91,10 +102,12 @@ fun PairingScreen(
     }
     val camLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         hasCameraPerm = granted
+        if (granted) showCamera = true
     }
 
     LaunchedEffect(Unit) {
         if (session == null) vm.generatePairingSession()
+        vm.startPairingDiscovery()
     }
 
     Column(
@@ -106,9 +119,13 @@ fun PairingScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         FindlyPageHeader(
-            overline = "Secure Pairing",
-            title = "Pair a Device",
+            overline = "2-Way Mutual Pairing",
+            title = "Pair a Phone",
             actions = {
+                HelpBadge(
+                    title = "How to Pair 2 Phones",
+                    explanation = "1. Connect both phones to the same Wi-Fi.\n2. On Phone A, stay on 'My Code' so the 6-character code is visible.\n3. On Phone B, tap 'Connect to Phone', type that 6-character code (or scan the QR), and tap 'Pair Both Phones'. Both phones will save each other automatically!"
+                )
                 CircleIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack)
             }
         )
@@ -118,25 +135,25 @@ fun PairingScreen(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             SecondaryButton(
-                text = "Show My QR",
+                text = "My Code",
                 icon = Icons.Rounded.QrCode2,
-                onClick = { mode = "SHOW_QR" },
-                tint = if (mode == "SHOW_QR") palette.accent else palette.textPrimary,
+                onClick = { mode = "SHOW_CODE" },
+                tint = if (mode == "SHOW_CODE") palette.accent else palette.textPrimary,
                 modifier = Modifier.weight(1f)
             )
             SecondaryButton(
-                text = "Scan Device QR",
-                icon = Icons.Rounded.QrCodeScanner,
+                text = "Connect to Phone",
+                icon = Icons.Rounded.Link,
                 onClick = {
-                    mode = "SCAN_QR"
-                    if (!hasCameraPerm) camLauncher.launch(Manifest.permission.CAMERA)
+                    mode = "CONNECT"
+                    vm.startPairingDiscovery()
                 },
-                tint = if (mode == "SCAN_QR") palette.accent else palette.textPrimary,
+                tint = if (mode == "CONNECT") palette.accent else palette.textPrimary,
                 modifier = Modifier.weight(1f)
             )
         }
 
-        if (mode == "SHOW_QR") {
+        if (mode == "SHOW_CODE") {
             val active = session
             CleanCard {
                 Row(
@@ -144,11 +161,37 @@ fun PairingScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    OverlineLabel("Cryptographic Pairing Token")
+                    OverlineLabel("Your 6-Character Pairing Code")
                     StatusPill("15m TTL", tone = PillTone.ACCENT)
                 }
 
                 if (active != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(palette.bgSubtle)
+                            .padding(vertical = 16.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = active.shortCode.chunked(1).joinToString(" "),
+                            style = MaterialTheme.typography.headlineLarge.copy(
+                                fontFamily = FindlyMonoFontFamily,
+                                fontSize = 30.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = palette.accent,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+
+                    Text(
+                        text = "Keep this screen open on one phone, and enter this code on the other phone under 'Connect to Phone'. Both phones will pair automatically over Wi-Fi.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.textSecondary
+                    )
+
                     val uri = remember(active) { vm.encodePairingUri(active) }
                     val bmp = remember(uri) { QrCodeHelper.generateQrBitmap(uri, 512) }
 
@@ -156,90 +199,118 @@ fun PairingScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 8.dp),
+                                .padding(vertical = 4.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Image(
                                 bitmap = bmp.asImageBitmap(),
                                 contentDescription = "Findly Pairing QR Code",
                                 modifier = Modifier
-                                    .size(220.dp)
+                                    .size(180.dp)
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(androidx.compose.ui.graphics.Color.White)
-                                    .padding(10.dp)
+                                    .padding(8.dp)
                             )
                         }
                     }
 
-                    Text(
-                        text = "Session Code: ${active.shortCode}",
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontFamily = FindlyMonoFontFamily,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = palette.textPrimary
+                    SecondaryButton(
+                        text = "New Code",
+                        icon = Icons.Rounded.Refresh,
+                        onClick = { vm.generatePairingSession() },
+                        modifier = Modifier.fillMaxWidth()
                     )
-                    Text(
-                        text = "Scan this QR from the other phone's Findly app. Tokens are generated with SecureRandom and expire automatically.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = palette.textSecondary
-                    )
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SecondaryButton(
-                            text = "Regenerate Token",
-                            icon = Icons.Rounded.Refresh,
-                            onClick = { vm.generatePairingSession() },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
                 }
             }
         } else {
-            if (hasCameraPerm && scannedUri.isBlank()) {
+            // Live Wi-Fi Peers Card
+            CleanCard(subtle = true) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Wifi, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
+                        OverlineLabel("Phones Found on Same Wi-Fi (${wifiPeers.size})")
+                    }
+                    SecondaryButton(
+                        text = "Scan",
+                        icon = Icons.Rounded.Refresh,
+                        onClick = { vm.startPairingDiscovery() }
+                    )
+                }
+                if (wifiPeers.isEmpty()) {
+                    Text(
+                        text = "Searching your Wi-Fi... Make sure Findly is open on your brother's phone on the same Wi-Fi.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.textSecondary
+                    )
+                } else {
+                    wifiPeers.forEach { peer ->
+                        val isSel = selectedPrefix == peer.deviceIdPrefix
+                        CleanCard(
+                            padding = 12.dp,
+                            onClick = { selectedPrefix = if (isSel) null else peer.deviceIdPrefix }
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column {
+                                    Text(peer.serviceName, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
+                                    Text("${peer.host.hostAddress}:${peer.port}", style = MaterialTheme.typography.bodySmall, color = palette.textMuted)
+                                }
+                                StatusPill(if (isSel) "Selected" else "Found", tone = if (isSel) PillTone.ACCENT else PillTone.POSITIVE)
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (showCamera && hasCameraPerm) {
                 CleanCard(padding = 12.dp) {
                     OverlineLabel("Point Camera at Findly QR")
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(240.dp)
+                            .height(220.dp)
                             .clip(RoundedCornerShape(12.dp))
                     ) {
                         QrCameraPreview(onQrScanned = { raw ->
                             if (raw.startsWith("findly://pair")) {
-                                scannedUri = raw
+                                codeOrUri = raw
+                                showCamera = false
                                 errorMsg = null
                             }
                         })
                     }
                 }
-            } else if (!hasCameraPerm) {
-                CleanCard {
-                    Text(
-                        text = "Camera permission is needed to scan QR codes, or paste the pairing URI below.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = palette.textSecondary
-                    )
-                    SecondaryButton(
-                        text = "Grant Camera Permission",
-                        onClick = { camLauncher.launch(Manifest.permission.CAMERA) }
-                    )
-                }
             }
 
             CleanCard {
-                OverlineLabel("Confirm Pairing Request")
+                OverlineLabel("Enter 6-Character Code or Scan QR")
                 OutlinedTextField(
-                    value = scannedUri,
-                    onValueChange = { scannedUri = it },
-                    label = { Text("Pairing URI (findly://pair?...)") },
+                    value = codeOrUri,
+                    onValueChange = { codeOrUri = it; errorMsg = null },
+                    label = { Text("6-Character Code (e.g. A7K9P2)") },
                     modifier = Modifier.fillMaxWidth(),
-                    maxLines = 3
+                    singleLine = true
+                )
+                SecondaryButton(
+                    text = if (showCamera) "Hide Camera" else "Scan QR Code Instead",
+                    icon = Icons.Rounded.QrCodeScanner,
+                    onClick = {
+                        if (!hasCameraPerm) camLauncher.launch(Manifest.permission.CAMERA)
+                        else showCamera = !showCamera
+                    },
+                    modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = customName,
                     onValueChange = { customName = it },
-                    label = { Text("Device Nickname (optional)") },
+                    label = { Text("Nickname (e.g. Brother's Phone)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -258,22 +329,46 @@ fun PairingScreen(
                 }
 
                 PrimaryButton(
-                    text = "Confirm & Pair Device",
-                    enabled = scannedUri.isNotBlank(),
+                    text = if (isPairing) "Connecting..." else "Pair Both Phones",
+                    enabled = codeOrUri.isNotBlank() && !isPairing,
                     onClick = {
-                        vm.confirmPairingFromUri(
-                            rawUri = scannedUri,
-                            customName = customName,
-                            allowLocation = allowLocation,
-                            allowBle = allowBle,
-                            allowWifi = allowWifi,
-                            allowSound = allowSound
-                        ) { res ->
-                            if (res.isSuccess) {
-                                vm.showBanner("Paired ${res.getOrThrow().displayName}")
-                                onPairedSuccess()
-                            } else {
-                                errorMsg = res.exceptionOrNull()?.message ?: "Invalid pairing payload"
+                        isPairing = true
+                        errorMsg = null
+                        val trimmed = codeOrUri.trim()
+                        if (trimmed.startsWith("findly://pair")) {
+                            vm.confirmPairingFromUri(
+                                rawUri = trimmed,
+                                customName = customName,
+                                allowLocation = allowLocation,
+                                allowBle = allowBle,
+                                allowWifi = allowWifi,
+                                allowSound = allowSound
+                            ) { res ->
+                                isPairing = false
+                                if (res.isSuccess) {
+                                    vm.showBanner("Paired ${res.getOrThrow().displayName}")
+                                    onPairedSuccess()
+                                } else {
+                                    errorMsg = res.exceptionOrNull()?.message ?: "Invalid pairing QR"
+                                }
+                            }
+                        } else {
+                            vm.pairOverWifiWithCode(
+                                codeOrToken = trimmed,
+                                targetPrefix = selectedPrefix,
+                                customName = customName,
+                                allowLocation = allowLocation,
+                                allowBle = allowBle,
+                                allowWifi = allowWifi,
+                                allowSound = allowSound
+                            ) { res ->
+                                isPairing = false
+                                if (res.isSuccess) {
+                                    vm.showBanner("Both phones paired: ${res.getOrThrow().displayName}")
+                                    onPairedSuccess()
+                                } else {
+                                    errorMsg = res.exceptionOrNull()?.message ?: "Pairing failed"
+                                }
                             }
                         }
                     }

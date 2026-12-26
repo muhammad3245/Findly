@@ -4,8 +4,8 @@ import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
+import android.os.Build
 import com.findly.app.security.FindlyCrypto
-import com.findly.app.security.FindlyPacket
 import com.findly.app.services.CapabilityStatus
 import com.findly.app.services.DetectionStatus
 import com.findly.app.services.DeviceTelemetryPayload
@@ -19,6 +19,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.BufferedReader
@@ -28,9 +30,35 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 
+@Serializable
+data class PairHandshakeRequest(
+    val kind: String = "PAIR_REQ",
+    val senderId: String,
+    val senderName: String,
+    val senderModel: String,
+    val codeOrToken: String
+)
+
+@Serializable
+data class PairHandshakeResponse(
+    val accepted: Boolean,
+    val deviceId: String = "",
+    val deviceName: String = "",
+    val modelName: String = "",
+    val token: String = "",
+    val error: String = ""
+)
+
+data class DiscoveredWifiPeer(
+    val serviceName: String,
+    val deviceIdPrefix: String,
+    val host: InetAddress,
+    val port: Int
+)
+
 /**
- * Discovers paired Findly devices on the same Wi-Fi LAN using Android NsdManager (_findly._tcp.)
- * and exchanges authenticated HMAC-SHA256 FindlyPackets over TCP.
+ * Discovers Findly devices on the same Wi-Fi LAN using Android NsdManager (_findly._tcp.)
+ * and exchanges both 2-way pairing handshakes and authenticated HMAC-SHA256 FindlyPackets over TCP.
  */
 class WifiLocalNetworkManager(
     private val context: Context,
@@ -52,6 +80,9 @@ class WifiLocalNetworkManager(
     )
     val result: StateFlow<TechnologyResult> = _result.asStateFlow()
 
+    private val _discoveredPeers = MutableStateFlow<List<DiscoveredWifiPeer>>(emptyList())
+    val discoveredPeers: StateFlow<List<DiscoveredWifiPeer>> = _discoveredPeers.asStateFlow()
+
     private var serverSocket: ServerSocket? = null
     private var serverJob: Job? = null
     private var registrationListener: NsdManager.RegistrationListener? = null
@@ -59,21 +90,28 @@ class WifiLocalNetworkManager(
     private var discoveredHost: Pair<InetAddress, Int>? = null
     private var targetDeviceId: String? = null
 
+    private var localNameProvider: (() -> String)? = null
     private var telemetryProvider: (() -> DeviceTelemetryPayload)? = null
     private var onRemoteTelemetry: ((DeviceTelemetryPayload) -> Unit)? = null
     private var onPlaySoundRequested: ((String) -> Unit)? = null
+    private var onIncomingPairAccepted: ((senderId: String, senderName: String, senderModel: String, token: String) -> Unit)? = null
 
     fun setCallbacks(
+        localNameProvider: () -> String,
         telemetryProvider: () -> DeviceTelemetryPayload,
         onRemoteTelemetry: (DeviceTelemetryPayload) -> Unit,
-        onPlaySoundRequested: (String) -> Unit
+        onPlaySoundRequested: (String) -> Unit,
+        onIncomingPairAccepted: (senderId: String, senderName: String, senderModel: String, token: String) -> Unit
     ) {
+        this.localNameProvider = localNameProvider
         this.telemetryProvider = telemetryProvider
         this.onRemoteTelemetry = onRemoteTelemetry
         this.onPlaySoundRequested = onPlaySoundRequested
+        this.onIncomingPairAccepted = onIncomingPairAccepted
     }
 
     fun startServerAndRegisterNsd() {
+        if (serverSocket != null && serverSocket?.isClosed == false) return
         stopServerAndUnregisterNsd()
         val wifiOn = wifiManager?.isWifiEnabled == true
         if (!wifiOn || nsdManager == null) return
@@ -122,35 +160,48 @@ class WifiLocalNetworkManager(
                     detectionStatus = DetectionStatus.SEARCHING,
                     hardwareAvailability = CapabilityStatus.SUPPORTED,
                     permissionAvailability = true,
-                    connectionStatus = "Discovering on local Wi-Fi (NSD)"
+                    connectionStatus = "Scanning same Wi-Fi (NSD)"
                 )
             }
 
             override fun onServiceFound(serviceInfo: NsdServiceInfo) {
                 if (serviceInfo.serviceType != SERVICE_TYPE) return
-                val expectedPrefix = "Findly-${targetDeviceId?.take(8) ?: ""}"
-                if (targetDeviceId != null && !serviceInfo.serviceName.startsWith(expectedPrefix)) return
+                if (!serviceInfo.serviceName.startsWith("Findly-")) return
+                val localPrefix = "Findly-${crypto.getOrCreateLocalDeviceId().take(8)}"
+                if (serviceInfo.serviceName == localPrefix) return
+
                 nsdManager?.resolveService(serviceInfo, object : NsdManager.ResolveListener {
                     override fun onResolveFailed(si: NsdServiceInfo, errorCode: Int) {}
                     override fun onServiceResolved(si: NsdServiceInfo) {
                         val host = si.host ?: return
-                        discoveredHost = host to si.port
-                        _result.value = TechnologyResult(
-                            technology = DiscoveryTechnology.WIFI_LOCAL,
-                            detectionStatus = DetectionStatus.DETECTED,
-                            timestampMs = System.currentTimeMillis(),
-                            confidence = 0.78f,
-                            hardwareAvailability = CapabilityStatus.SUPPORTED,
-                            permissionAvailability = true,
-                            connectionStatus = "Reachable at ${host.hostAddress}:${si.port}"
-                        )
-                        targetDeviceId?.let { pingRemote(it) }
+                        val prefix = si.serviceName.removePrefix("Findly-")
+                        val peer = DiscoveredWifiPeer(si.serviceName, prefix, host, si.port)
+                        val updated = (_discoveredPeers.value.filterNot { it.serviceName == si.serviceName } + peer)
+                        _discoveredPeers.value = updated
+
+                        val expectedPrefix = targetDeviceId?.take(8)
+                        if (expectedPrefix != null && prefix == expectedPrefix) {
+                            discoveredHost = host to si.port
+                            _result.value = TechnologyResult(
+                                technology = DiscoveryTechnology.WIFI_LOCAL,
+                                detectionStatus = DetectionStatus.DETECTED,
+                                timestampMs = System.currentTimeMillis(),
+                                confidence = 0.78f,
+                                hardwareAvailability = CapabilityStatus.SUPPORTED,
+                                permissionAvailability = true,
+                                connectionStatus = "Reachable at ${host.hostAddress}:${si.port}"
+                            )
+                            targetDeviceId?.let { pingRemote(it) }
+                        }
                     }
                 })
             }
 
             override fun onServiceLost(serviceInfo: NsdServiceInfo) {
-                discoveredHost = null
+                _discoveredPeers.value = _discoveredPeers.value.filterNot { it.serviceName == serviceInfo.serviceName }
+                if (targetDeviceId != null && serviceInfo.serviceName == "Findly-${targetDeviceId?.take(8)}") {
+                    discoveredHost = null
+                }
             }
 
             override fun onDiscoveryStopped(serviceType: String) {}
@@ -176,11 +227,64 @@ class WifiLocalNetworkManager(
         discoveryListener = null
     }
 
+    /**
+     * Attempts 2-way pairing over local Wi-Fi against either a specific peer or all discovered peers
+     * on the same Wi-Fi network using the 6-character code or full token.
+     */
+    suspend fun sendPairingHandshake(
+        codeOrToken: String,
+        targetPrefix: String? = null
+    ): Result<PairHandshakeResponse> = withContext(Dispatchers.IO) {
+        val candidates = if (targetPrefix != null) {
+            _discoveredPeers.value.filter { it.deviceIdPrefix == targetPrefix }
+        } else {
+            _discoveredPeers.value
+        }
+        if (candidates.isEmpty()) {
+            return@withContext Result.failure(
+                IllegalStateException("No other Findly phone found on this Wi-Fi yet. Make sure both phones are on the same Wi-Fi and have Findly open.")
+            )
+        }
+        val req = PairHandshakeRequest(
+            senderId = crypto.getOrCreateLocalDeviceId(),
+            senderName = localNameProvider?.invoke() ?: "${Build.MANUFACTURER} ${Build.MODEL}".trim(),
+            senderModel = "${Build.MANUFACTURER} ${Build.MODEL}".trim(),
+            codeOrToken = codeOrToken.trim()
+        )
+        val reqJson = json.encodeToString(req)
+
+        for (peer in candidates) {
+            val res = runCatching {
+                Socket(peer.host, peer.port).use { socket ->
+                    socket.soTimeout = 4500
+                    val writer = PrintWriter(socket.getOutputStream(), true)
+                    val reader = BufferedReader(InputStreamReader(socket.getInputStream()))
+                    writer.println(reqJson)
+                    val line = reader.readLine() ?: error("Empty reply")
+                    json.decodeFromString<PairHandshakeResponse>(line)
+                }
+            }.getOrNull()
+            if (res != null && res.accepted) {
+                return@withContext Result.success(res)
+            }
+        }
+        Result.failure(IllegalStateException("Code did not match any nearby phone on this Wi-Fi. Check the 6-character code and try again."))
+    }
+
     fun pingRemote(targetId: String) {
+        // Also try matching from discoveredPeers if discoveredHost wasn't cached yet
+        if (discoveredHost == null) {
+            val match = _discoveredPeers.value.firstOrNull { it.deviceIdPrefix == targetId.take(8) }
+            if (match != null) discoveredHost = match.host to match.port
+        }
         sendPacketToDiscovered(targetId, "PING", "{}")
     }
 
     fun sendPlaySound(targetId: String): Boolean {
+        if (discoveredHost == null) {
+            val match = _discoveredPeers.value.firstOrNull { it.deviceIdPrefix == targetId.take(8) }
+            if (match != null) discoveredHost = match.host to match.port
+        }
         return sendPacketToDiscovered(targetId, "PLAY_SOUND", "{}")
     }
 
@@ -226,6 +330,28 @@ class WifiLocalNetworkManager(
                 val reader = BufferedReader(InputStreamReader(s.getInputStream()))
                 val writer = PrintWriter(s.getOutputStream(), true)
                 val line = reader.readLine() ?: return
+
+                // 1. Check if it's a 2-way pairing handshake request
+                if (line.contains("\"PAIR_REQ\"")) {
+                    val req = runCatching { json.decodeFromString<PairHandshakeRequest>(line) }.getOrNull() ?: return
+                    val validToken = crypto.getValidActivePairingToken(req.codeOrToken)
+                    if (validToken == null) {
+                        writer.println(json.encodeToString(PairHandshakeResponse(accepted = false, error = "Invalid or expired code")))
+                        return
+                    }
+                    onIncomingPairAccepted?.invoke(req.senderId, req.senderName, req.senderModel, validToken)
+                    val resp = PairHandshakeResponse(
+                        accepted = true,
+                        deviceId = crypto.getOrCreateLocalDeviceId(),
+                        deviceName = localNameProvider?.invoke() ?: "${Build.MANUFACTURER} ${Build.MODEL}".trim(),
+                        modelName = "${Build.MANUFACTURER} ${Build.MODEL}".trim(),
+                        token = validToken
+                    )
+                    writer.println(json.encodeToString(resp))
+                    return
+                }
+
+                // 2. Otherwise handle signed FindlyPacket
                 val packet = crypto.deserializePacket(line) ?: return
                 val secret = crypto.getSharedSecret(packet.senderId) ?: return
                 if (!crypto.verifyPacket(packet, secret)) return
