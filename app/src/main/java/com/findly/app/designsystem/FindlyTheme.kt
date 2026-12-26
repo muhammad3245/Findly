@@ -16,7 +16,15 @@ enum class FindlyThemeId(val displayName: String) {
     OLED_BLACK("OLED Black"),
     SNOW("Snow"),
     EMERALD("Emerald"),
-    GRAPHITE("Graphite")
+    GRAPHITE("Graphite"),
+    OCEAN("Ocean"),
+    LAVENDER("Lavender"),
+    ROSE("Rose"),
+    SUNSET("Sunset"),
+    ARCTIC("Arctic"),
+    AMETHYST("Amethyst"),
+    CYBER("Cyber"),
+    FOREST("Forest")
 }
 
 enum class AppearanceMode(val displayName: String) {
@@ -239,6 +247,54 @@ object FindlyThemeCatalog {
                     warning = Color(0xFFFBBF24),
                     isDark = true
                 )
+            }
+
+            FindlyThemeId.OCEAN -> if (!isDark) {
+                buildPalette(Color(0xFFF0F9FF), Color(0xFFE0F2FE), Color(0xFFFFFFFF), Color(0xFFBAE6FD), Color(0xFF0C4A6E), Color(0xFF0369A1), Color(0xFF0284C7), Color(0xFFFFFFFF), Color(0xFF059669), Color(0xFFDC2626), Color(0xFFD97706), false)
+            } else {
+                buildPalette(Color(0xFF06141B), Color(0xFF0B202B), Color(0xFF0F2936), Color(0xFF1A3D4F), Color(0xFFF0F9FF), Color(0xFF7DD3FC), Color(0xFF22D3EE), Color(0xFF083344), Color(0xFF34D399), Color(0xFFFB7185), Color(0xFFFBBF24), true)
+            }
+
+            FindlyThemeId.LAVENDER -> if (!isDark) {
+                buildPalette(Color(0xFFF7F5FF), Color(0xFFEDE9FE), Color(0xFFFFFFFF), Color(0xFFDDD6FE), Color(0xFF2E1065), Color(0xFF6D28D9), Color(0xFF7C3AED), Color(0xFFFFFFFF), Color(0xFF16A34A), Color(0xFFDC2626), Color(0xFFD97706), false)
+            } else {
+                buildPalette(Color(0xFF13101E), Color(0xFF1C172B), Color(0xFF221C33), Color(0xFF352D4D), Color(0xFFF5F3FF), Color(0xFFC4B5FD), Color(0xFFA78BFA), Color(0xFF1E1B4B), Color(0xFF4ADE80), Color(0xFFFB7185), Color(0xFFFBBF24), true)
+            }
+
+            FindlyThemeId.ROSE -> if (!isDark) {
+                buildPalette(Color(0xFFFFF5F7), Color(0xFFFFE4E9), Color(0xFFFFFFFF), Color(0xFFFECDD3), Color(0xFF4C0519), Color(0xFF9F1239), Color(0xFFE11D48), Color(0xFFFFFFFF), Color(0xFF16A34A), Color(0xFFBE123C), Color(0xFFD97706), false)
+            } else {
+                buildPalette(Color(0xFF1A0B10), Color(0xFF261118), Color(0xFF2E161E), Color(0xFF4A2330), Color(0xFFFFF1F2), Color(0xFFFDA4AF), Color(0xFFFB7185), Color(0xFF4C0519), Color(0xFF4ADE80), Color(0xFFFB7185), Color(0xFFFBBF24), true)
+            }
+
+            FindlyThemeId.SUNSET -> if (!isDark) {
+                buildPalette(Color(0xFFFFF7ED), Color(0xFFFFEDD5), Color(0xFFFFFFFF), Color(0xFFFED7AA), Color(0xFF431407), Color(0xFF9A3412), Color(0xFFEA580C), Color(0xFFFFFFFF), Color(0xFF16A34A), Color(0xFFDC2626), Color(0xFFD97706), false)
+            } else {
+                buildPalette(Color(0xFF1A0E08), Color(0xFF26160E), Color(0xFF2E1C12), Color(0xFF4A2D1E), Color(0xFFFFF7ED), Color(0xFFFDBA74), Color(0xFFFB923C), Color(0xFF431407), Color(0xFF4ADE80), Color(0xFFF87171), Color(0xFFFBBF24), true)
+            }
+
+            FindlyThemeId.ARCTIC -> if (!isDark) {
+                buildPalette(Color(0xFFF0FDFA), Color(0xFFCCFBF1), Color(0xFFFFFFFF), Color(0xFF99F6E4), Color(0xFF134E4A), Color(0xFF0F766E), Color(0xFF0D9488), Color(0xFFFFFFFF), Color(0xFF059669), Color(0xFFDC2626), Color(0xFFD97706), false)
+            } else {
+                buildPalette(Color(0xFF061517), Color(0xFF0C2225), Color(0xFF112B2F), Color(0xFF1E454A), Color(0xFFF0FDFA), Color(0xFF5EEAD4), Color(0xFF2DD4BF), Color(0xFF042F2E), Color(0xFF34D399), Color(0xFFFB7185), Color(0xFFFBBF24), true)
+            }
+
+            FindlyThemeId.AMETHYST -> if (!isDark) {
+                buildPalette(Color(0xFFFAF5FF), Color(0xFFF3E8FF), Color(0xFFFFFFFF), Color(0xFFE9D5FF), Color(0xFF3B0764), Color(0xFF6B21A8), Color(0xFF9333EA), Color(0xFFFFFFFF), Color(0xFF16A34A), Color(0xFFDC2626), Color(0xFFD97706), false)
+            } else {
+                buildPalette(Color(0xFF140A1E), Color(0xFF1F102E), Color(0xFF261538), Color(0xFF3D2359), Color(0xFFFAF5FF), Color(0xFFD8B4FE), Color(0xFFC084FC), Color(0xFF3B0764), Color(0xFF4ADE80), Color(0xFFFB7185), Color(0xFFFBBF24), true)
+            }
+
+            FindlyThemeId.CYBER -> if (!isDark) {
+                buildPalette(Color(0xFFF3F4F6), Color(0xFFE5E7EB), Color(0xFFFFFFFF), Color(0xFFD1D5DB), Color(0xFF09090B), Color(0xFF4B5563), Color(0xFF0EA5E9), Color(0xFFFFFFFF), Color(0xFF10B981), Color(0xFFEF4444), Color(0xFFF59E0B), false)
+            } else {
+                buildPalette(Color(0xFF070B12), Color(0xFF0F1724), Color(0xFF141F30), Color(0xFF22354F), Color(0xFFF0FDFA), Color(0xFF7DD3FC), Color(0xFF06B6D4), Color(0xFF083344), Color(0xFF22C55E), Color(0xFFFB7185), Color(0xFFFACC15), true)
+            }
+
+            FindlyThemeId.FOREST -> if (!isDark) {
+                buildPalette(Color(0xFFF2F7F4), Color(0xFFE4EFE8), Color(0xFFFFFFFF), Color(0xFFCDE0D4), Color(0xFF143322), Color(0xFF4A6B58), Color(0xFF15803D), Color(0xFFFFFFFF), Color(0xFF16A34A), Color(0xFFDC2626), Color(0xFFD97706), false)
+            } else {
+                buildPalette(Color(0xFF0A160F), Color(0xFF112218), Color(0xFF162B1F), Color(0xFF254231), Color(0xFFECFDF5), Color(0xFF86EFAC), Color(0xFF22C55E), Color(0xFF052E16), Color(0xFF4ADE80), Color(0xFFF87171), Color(0xFFFBBF24), true)
             }
         }
     }

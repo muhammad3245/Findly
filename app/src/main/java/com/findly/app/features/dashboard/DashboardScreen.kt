@@ -5,6 +5,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,6 +39,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -119,6 +122,10 @@ fun DashboardScreen(
             overline = "Findly Ecosystem • ${settings.deviceRole.label}",
             title = "Findly",
             actions = {
+                HelpBadge(
+                    title = "How Findly Works (2-Phone Setup)",
+                    explanation = "1. Put Findly on both phones.\n2. Set your phone as 'Finder' and your brother's phone as 'Device' (or 'Finder & Device').\n3. On your brother's phone, tap + -> 'My Code' and keep it open on the same Wi-Fi.\n4. On your phone, tap + -> 'Connect to Phone' and enter his 6-character code. Both phones pair automatically!\n5. Keep both on the same Wi-Fi or Bluetooth range and status will switch from OFFLINE to ONLINE automatically."
+                )
                 CircleIconButton(Icons.Rounded.Notifications, "Notifications", onOpenNotifications)
                 CircleIconButton(Icons.Rounded.Settings, "Settings", onOpenSettings)
                 CircleIconButton(Icons.Rounded.Add, "Pair Device", onOpenPairing)
@@ -171,39 +178,41 @@ fun DashboardScreen(
             }
         }
 
-        // Device Sharing (Advertiser) quick toggle card
-        CleanCard {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OverlineLabel("This Device (${settings.localDeviceName})")
-                        HelpBadge(
-                            title = "Device Sharing Mode",
-                            explanation = "Turn this ON on the phone you want to be able to find later. It broadcasts a secure Bluetooth LE beacon and local Wi-Fi service with a visible notification—never hidden."
+        // Device Sharing (Advertiser) quick toggle card — only shown when this phone is Device or Both
+        if (settings.deviceRole != com.findly.app.data.DeviceRole.FINDER) {
+            CleanCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OverlineLabel("This Device (${settings.localDeviceName})")
+                            HelpBadge(
+                                title = "Device Sharing Mode",
+                                explanation = "Turn this ON on the phone you want to be able to find later. It broadcasts a secure Bluetooth LE beacon and local Wi-Fi service with a visible notification—never hidden."
+                            )
+                        }
+                        Text(
+                            text = if (settings.isDeviceSharingEnabled) "Sharing Availability Active" else "Sharing Paused",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = palette.textPrimary
+                        )
+                        Text(
+                            text = "Network: ${connectivity.transportLabel} • Interval: ${settings.locationIntervalMinutes}m",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.textSecondary
                         )
                     }
-                    Text(
-                        text = if (settings.isDeviceSharingEnabled) "Sharing Availability Active" else "Sharing Paused",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = palette.textPrimary
-                    )
-                    Text(
-                        text = "Network: ${connectivity.transportLabel} • Interval: ${settings.locationIntervalMinutes}m",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = palette.textSecondary
+                    Switch(
+                        checked = settings.isDeviceSharingEnabled,
+                        onCheckedChange = { vm.toggleDeviceSharing(it) }
                     )
                 }
-                Switch(
-                    checked = settings.isDeviceSharingEnabled,
-                    onCheckedChange = { vm.toggleDeviceSharing(it) }
-                )
             }
         }
 
@@ -379,14 +388,28 @@ private fun PairedDeviceOverviewCard(
             StatusPill(statusText, tone = statusTone)
         }
 
-        // Telemetry row (explicitly distinguishes live vs cached/last-known)
+        // Telemetry row (tappable chips with (?) explanations)
+        var chipHelp by androidx.compose.runtime.remember { mutableStateOf<Pair<String, String>?>(null) }
+        if (chipHelp != null) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { chipHelp = null },
+                title = { Text(chipHelp!!.first) },
+                text = { Text(chipHelp!!.second) },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(onClick = { chipHelp = null }) { Text("Got it") }
+                }
+            )
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             MiniTelemetryChip(
                 icon = Icons.Rounded.BatteryChargingFull,
                 label = device.lastBatteryPercent?.let { "$it%" } ?: "--%",
+                onClick = {
+                    chipHelp = "Remote Battery" to "Shows the last battery percentage reported by ${device.displayName}. Shows '--%' until the two phones sync over Wi-Fi or Nearby."
+                },
                 modifier = Modifier.weight(1f)
             )
             MiniTelemetryChip(
@@ -395,6 +418,9 @@ private fun PairedDeviceOverviewCard(
                     true -> "BT On"
                     false -> "BT Off"
                     null -> "BT ?"
+                },
+                onClick = {
+                    chipHelp = "Remote Bluetooth" to "Shows whether Bluetooth is turned on on ${device.displayName} so BLE proximity radar can detect it."
                 },
                 modifier = Modifier.weight(1f)
             )
@@ -405,6 +431,9 @@ private fun PairedDeviceOverviewCard(
                     false -> "No Wi-Fi"
                     null -> "Wi-Fi ?"
                 },
+                onClick = {
+                    chipHelp = "Remote Wi-Fi" to "Shows whether ${device.displayName} is connected to Wi-Fi. When both phones are on the same Wi-Fi, Findly connects automatically."
+                },
                 modifier = Modifier.weight(1f)
             )
             MiniTelemetryChip(
@@ -413,6 +442,9 @@ private fun PairedDeviceOverviewCard(
                     true -> "Online"
                     false -> "Offline"
                     null -> "Net ?"
+                },
+                onClick = {
+                    chipHelp = "Remote Internet" to "Shows whether ${device.displayName} had internet access at its last sync."
                 },
                 modifier = Modifier.weight(1f)
             )
@@ -463,6 +495,7 @@ private fun PairedDeviceOverviewCard(
 private fun MiniTelemetryChip(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
+    onClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val palette = LocalFindlyPalette.current
@@ -470,13 +503,20 @@ private fun MiniTelemetryChip(
         modifier = modifier
             .clip(CircleShape)
             .background(palette.bgSubtle)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, contentDescription = null, tint = palette.textSecondary, modifier = Modifier.size(14.dp))
-        Spacer(Modifier.size(4.dp))
-        Text(label, style = MaterialTheme.typography.labelMedium, color = palette.textPrimary)
+        Icon(icon, contentDescription = null, tint = palette.textSecondary, modifier = Modifier.size(13.dp))
+        Spacer(Modifier.size(3.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = palette.textPrimary,
+            maxLines = 1,
+            softWrap = false
+        )
     }
 }
 
