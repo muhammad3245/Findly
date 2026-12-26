@@ -86,6 +86,7 @@ fun DashboardScreen(
     val connectivity by vm.engine.locationSyncManager.connectivity.collectAsStateWithLifecycle()
     val isRinging by vm.engine.acousticFinder.isRinging.collectAsStateWithLifecycle()
     val requester by vm.engine.acousticFinder.activeRequester.collectAsStateWithLifecycle()
+    val unpairedIds by vm.engine.unpairedRemoteIds.collectAsStateWithLifecycle()
     val inspector = vm.engine.compatibilityInspector
     val needsPermissions = !inspector.hasBtPermissions() || !inspector.hasFineLocation()
 
@@ -219,6 +220,29 @@ fun DashboardScreen(
         // Primary Paired Device Card
         val currentDevice = selected
         if (currentDevice != null) {
+            if (currentDevice.deviceId in unpairedIds) {
+                CleanCard(subtle = true) {
+                    OverlineLabel("2-Way Pairing Incomplete")
+                    Text(
+                        text = "${currentDevice.displayName} is on your Wi-Fi, but hasn't paired back with this phone yet!",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = palette.warning
+                    )
+                    Text(
+                        text = "Tap below to remove this old 1-way entry, then tap + -> 'Connect to Phone' and enter ${currentDevice.displayName}'s 6-character code.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.textSecondary
+                    )
+                    SecondaryButton(
+                        text = "Remove & Re-Pair Now",
+                        onClick = {
+                            vm.revokeAndRemoveDevice(currentDevice.deviceId)
+                            onOpenPairing()
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
             PairedDeviceOverviewCard(
                 device = currentDevice,
                 onFindNearby = onOpenFindNearby,

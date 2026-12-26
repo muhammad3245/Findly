@@ -95,19 +95,22 @@ class WifiLocalNetworkManager(
     private var onRemoteTelemetry: ((DeviceTelemetryPayload) -> Unit)? = null
     private var onPlaySoundRequested: ((String) -> Unit)? = null
     private var onIncomingPairAccepted: ((senderId: String, senderName: String, senderModel: String, token: String) -> Unit)? = null
+    private var onRemoteUnpaired: ((String) -> Unit)? = null
 
     fun setCallbacks(
         localNameProvider: () -> String,
         telemetryProvider: () -> DeviceTelemetryPayload,
         onRemoteTelemetry: (DeviceTelemetryPayload) -> Unit,
         onPlaySoundRequested: (String) -> Unit,
-        onIncomingPairAccepted: (senderId: String, senderName: String, senderModel: String, token: String) -> Unit
+        onIncomingPairAccepted: (senderId: String, senderName: String, senderModel: String, token: String) -> Unit,
+        onRemoteUnpaired: (String) -> Unit = {}
     ) {
         this.localNameProvider = localNameProvider
         this.telemetryProvider = telemetryProvider
         this.onRemoteTelemetry = onRemoteTelemetry
         this.onPlaySoundRequested = onPlaySoundRequested
         this.onIncomingPairAccepted = onIncomingPairAccepted
+        this.onRemoteUnpaired = onRemoteUnpaired
     }
 
     fun startServerAndRegisterNsd() {
@@ -235,6 +238,13 @@ class WifiLocalNetworkManager(
         codeOrToken: String,
         targetPrefix: String? = null
     ): Result<PairHandshakeResponse> = withContext(Dispatchers.IO) {
+        if (_discoveredPeers.value.isEmpty()) {
+            withContext(Dispatchers.Main) { startDiscovery(null) }
+            repeat(10) {
+                if (_discoveredPeers.value.isNotEmpty()) return@repeat
+                kotlinx.coroutines.delay(350L)
+            }
+        }
         val candidates = if (targetPrefix != null) {
             _discoveredPeers.value.filter { it.deviceIdPrefix == targetPrefix }
         } else {
@@ -301,6 +311,15 @@ class WifiLocalNetworkManager(
                     writer.println(crypto.serializePacket(packet))
                     val replyRaw = reader.readLine() ?: return@use
                     val reply = crypto.deserializePacket(replyRaw) ?: return@use
+                    if (reply.type == "UNPAIRED") {
+                        onRemoteUnpaired?.invoke(targetId)
+                        _result.value = _result.value.copy(
+                            detectionStatus = DetectionStatus.DETECTED,
+                            timestampMs = System.currentTimeMillis(),
+                            connectionStatus = "Reachable on Wi-Fi, but remote phone needs pairing"
+                        )
+                        return@use
+                    }
                     if (crypto.verifyPacket(reply, secret)) {
                         if (reply.type == "STATUS") {
                             val telemetry = runCatching {
@@ -353,7 +372,20 @@ class WifiLocalNetworkManager(
 
                 // 2. Otherwise handle signed FindlyPacket
                 val packet = crypto.deserializePacket(line) ?: return
-                val secret = crypto.getSharedSecret(packet.senderId) ?: return
+                val secret = crypto.getSharedSecret(packet.senderId)
+                if (secret == null) {
+                    val unpaired = com.findly.app.security.FindlyPacket(
+                        type = "UNPAIRED",
+                        senderId = crypto.getOrCreateLocalDeviceId(),
+                        targetId = packet.senderId,
+                        timestampMs = System.currentTimeMillis(),
+                        nonce = "",
+                        payloadJson = "{}",
+                        signatureHex = ""
+                    )
+                    writer.println(crypto.serializePacket(unpaired))
+                    return
+                }
                 if (!crypto.verifyPacket(packet, secret)) return
 
                 when (packet.type) {

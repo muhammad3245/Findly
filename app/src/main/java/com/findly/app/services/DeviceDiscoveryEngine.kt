@@ -81,6 +81,9 @@ class DeviceDiscoveryEngine(
     private val _lastSummary = MutableStateFlow<SearchSessionSummary?>(null)
     val lastSummary: StateFlow<SearchSessionSummary?> = _lastSummary.asStateFlow()
 
+    private val _unpairedRemoteIds = MutableStateFlow<Set<String>>(emptySet())
+    val unpairedRemoteIds: StateFlow<Set<String>> = _unpairedRemoteIds.asStateFlow()
+
     private var sessionStartMs: Long = 0L
     private var initialDistanceMeters: Float? = null
     private var lastLoggedTech: DiscoveryTechnology? = null
@@ -200,6 +203,7 @@ class DeviceDiscoveryEngine(
             )
         }
         val onRemoteTelemetry: (DeviceTelemetryPayload) -> Unit = { payload ->
+            _unpairedRemoteIds.value = _unpairedRemoteIds.value - payload.deviceId
             scope.launch(Dispatchers.IO) {
                 val existing = dao.getDeviceOnce(payload.deviceId) ?: return@launch
                 val updated = existing.copy(
@@ -286,7 +290,8 @@ class DeviceDiscoveryEngine(
             telemetryProvider = telemetryProvider,
             onRemoteTelemetry = onRemoteTelemetry,
             onPlaySoundRequested = onPlaySound,
-            onIncomingPairAccepted = onIncomingPair
+            onIncomingPairAccepted = onIncomingPair,
+            onRemoteUnpaired = { id -> _unpairedRemoteIds.value = _unpairedRemoteIds.value + id }
         )
         nearbyManager.setCallbacks(telemetryProvider, onRemoteTelemetry, onPlaySound)
         bleManager.setSoundRequestHandler(onPlaySound)
