@@ -12,8 +12,10 @@ import com.findly.app.data.DiscoveryProfile
 import com.findly.app.data.FindlyUserSettings
 import com.findly.app.data.LocationRecordEntity
 import com.findly.app.data.PairedDeviceEntity
+import com.findly.app.data.RoomFingerprintEntity
 import com.findly.app.designsystem.AppearanceMode
 import com.findly.app.designsystem.FindlyThemeId
+import com.findly.app.features.location.CloudRelayManager
 import com.findly.app.security.PairingPayload
 import com.findly.app.services.FindlyForegroundService
 import com.findly.app.services.HardwareCapabilityItem
@@ -34,6 +36,7 @@ class FindlyViewModel(application: Application) : AndroidViewModel(application) 
     val prefs = app.preferences
     val crypto = app.crypto
     val engine = app.discoveryEngine
+    val cloudRelay = CloudRelayManager(crypto)
 
     val settings: StateFlow<FindlyUserSettings> = prefs.settingsFlow.stateIn(
         viewModelScope,
@@ -61,6 +64,12 @@ class FindlyViewModel(application: Application) : AndroidViewModel(application) 
     )
 
     val timelineEvents: StateFlow<List<ConnectionTimelineEntity>> = dao.observeAllTimeline().stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5000),
+        emptyList()
+    )
+
+    val roomFingerprints: StateFlow<List<RoomFingerprintEntity>> = dao.observeRoomFingerprints().stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5000),
         emptyList()
@@ -221,6 +230,13 @@ class FindlyViewModel(application: Application) : AndroidViewModel(application) 
     fun setAppearance(mode: AppearanceMode) = viewModelScope.launch { prefs.setAppearanceMode(mode) }
     fun setFontScale(scale: Float) = viewModelScope.launch { prefs.setFontScale(scale) }
     fun setNotificationPref(key: String, enabled: Boolean) = viewModelScope.launch { prefs.setNotificationPref(key, enabled) }
+    fun setAlertOption(key: String, enabled: Boolean) = viewModelScope.launch { prefs.setAlertOption(key, enabled) }
+    fun saveCloudRelay(enabled: Boolean, url: String) = viewModelScope.launch { prefs.setCloudRelay(enabled, url) }
+
+    suspend fun calibrateRoom(name: String) = engine.roomCalibration.calibrateRoom(name)
+    suspend fun estimateCurrentRoom() = engine.roomCalibration.estimateCurrentRoom()
+    fun deleteRoom(id: Long) = viewModelScope.launch(Dispatchers.IO) { dao.deleteRoomFingerprint(id) }
+    fun confirmFound(deviceId: String) = engine.confirmDeviceFound(deviceId)
 
     fun observeLocationRecords(deviceId: String) = dao.observeLocationRecords(deviceId)
 

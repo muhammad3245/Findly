@@ -13,7 +13,9 @@ import kotlinx.serialization.json.Json
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.UUID
+import javax.crypto.Cipher
 import javax.crypto.Mac
+import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 @Serializable
@@ -208,6 +210,29 @@ class FindlyCrypto(context: Context) {
         mac.init(SecretKeySpec(keyBytes, "HmacSHA256"))
         return mac.doFinal(message.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
     }
+
+    /**
+     * Encrypts plaintext with AES-256-GCM using the paired device's 256-bit shared secret
+     * for optional end-to-end encrypted cloud relay sync.
+     */
+    fun encryptAesGcm(plaintext: String, secretHex: String): String {
+        val keyBytes = secretHex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+        val iv = ByteArray(12).also { secureRandom.nextBytes(it) }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(keyBytes, "AES"), GCMParameterSpec(128, iv))
+        val ciphertext = cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
+        return Base64.encodeToString(iv + ciphertext, Base64.NO_WRAP)
+    }
+
+    fun decryptAesGcm(encodedBase64: String, secretHex: String): String? = runCatching {
+        val all = Base64.decode(encodedBase64, Base64.NO_WRAP)
+        val iv = all.copyOfRange(0, 12)
+        val ct = all.copyOfRange(12, all.size)
+        val keyBytes = secretHex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(keyBytes, "AES"), GCMParameterSpec(128, iv))
+        cipher.doFinal(ct).toString(Charsets.UTF_8)
+    }.getOrNull()
 
     companion object {
         private const val KEY_LOCAL_DEVICE_ID = "local_device_id"

@@ -19,6 +19,8 @@ object FindlyRoutes {
     const val NOTIFICATION_SETTINGS = "notification_settings"
     const val APP_SETTINGS = "app_settings"
     const val BATTERY_PROFILES = "battery_profiles"
+    const val ROOM_CALIBRATION = "room_calibration"
+    const val CLOUD_RELAY = "cloud_relay"
 
     fun deviceDetails(deviceId: String) = "device_details/$deviceId"
 }

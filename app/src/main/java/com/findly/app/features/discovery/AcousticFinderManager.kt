@@ -4,24 +4,42 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.RingtoneManager
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import androidx.core.app.NotificationCompat
 import com.findly.app.MainActivity
 import com.findly.app.R
 import com.findly.app.services.FindlyNotificationChannels
 import com.findly.app.services.SoundActionReceiver
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 /**
- * Handles authorized Play Sound requests on the Device.
- * Respects Android Do Not Disturb (DND) and audio focus—never silently overrides DND.
+ * Handles authorized "Under Cushions" finding alerts on the Device:
+ * - Identifiable ringtone (with optional gentle-to-loud escalation)
+ * - Camera flashlight strobe (when hardware flash is available)
+ * - Rhythmic haptic vibration pulse
+ * Respects Android Do Not Disturb (DND) and Silent mode—never silently overrides DND.
  */
 class AcousticFinderManager(private val context: Context) {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     private val _isRinging = MutableStateFlow(false)
     val isRinging: StateFlow<Boolean> = _isRinging.asStateFlow()
@@ -30,8 +48,16 @@ class AcousticFinderManager(private val context: Context) {
     val activeRequester: StateFlow<String?> = _activeRequester.asStateFlow()
 
     private var player: MediaPlayer? = null
+    private var strobeJob: Job? = null
+    private var escalateJob: Job? = null
+    private var torchCameraId: String? = null
 
-    fun startSoundIfAllowed(requesterName: String): Boolean {
+    fun startSoundIfAllowed(
+        requesterName: String,
+        enableFlashlight: Boolean = true,
+        enableHaptic: Boolean = true,
+        escalating: Boolean = true
+    ): Boolean {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
@@ -63,18 +89,42 @@ class AcousticFinderManager(private val context: Context) {
                 setDataSource(context, uri)
                 isLooping = true
                 prepare()
+                if (escalating) setVolume(0.25f, 0.25f) else setVolume(1.0f, 1.0f)
                 start()
             }
             player = mp
             _isRinging.value = true
             _activeRequester.value = requesterName
             showAlertNotification(requesterName, dndBlocked = false)
+
+            if (escalating) {
+                escalateJob = scope.launch {
+                    val steps = listOf(0.35f, 0.55f, 0.75f, 0.90f, 1.0f)
+                    for (vol in steps) {
+                        delay(1200L)
+                        runCatching { player?.setVolume(vol, vol) }
+                    }
+                }
+            }
+            if (enableFlashlight) {
+                startFlashlightStrobe()
+            }
+            if (enableHaptic) {
+                startVibrationPulse()
+            }
             return true
         }
         return false
     }
 
     fun stopSound() {
+        escalateJob?.cancel()
+        escalateJob = null
+        strobeJob?.cancel()
+        strobeJob = null
+        setTorchSafe(false)
+        stopVibration()
+
         runCatching {
             player?.stop()
             player?.release()
@@ -84,6 +134,54 @@ class AcousticFinderManager(private val context: Context) {
         _activeRequester.value = null
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.cancel(NOTIFICATION_ID)
+    }
+
+    private fun startFlashlightStrobe() {
+        val cm = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager ?: return
+        torchCameraId = runCatching {
+            cm.cameraIdList.firstOrNull { id ->
+                cm.getCameraCharacteristics(id).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+            }
+        }.getOrNull() ?: return
+
+        strobeJob = scope.launch(Dispatchers.Default) {
+            var on = false
+            while (isActive) {
+                on = !on
+                setTorchSafe(on)
+                delay(if (on) 220L else 380L)
+            }
+        }
+    }
+
+    private fun setTorchSafe(enabled: Boolean) {
+        val id = torchCameraId ?: return
+        val cm = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager ?: return
+        runCatching { cm.setTorchMode(id, enabled) }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun startVibrationPulse() {
+        val pattern = longArrayOf(0, 350, 200, 350, 600)
+        val effect = VibrationEffect.createWaveform(pattern, 0)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val vm = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+            vm?.defaultVibrator?.vibrate(effect)
+        } else {
+            val v = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            v?.vibrate(effect)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun stopVibration() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val vm = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+            vm?.defaultVibrator?.cancel()
+        } else {
+            val v = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            v?.cancel()
+        }
     }
 
     private fun showAlertNotification(requesterName: String, dndBlocked: Boolean) {
@@ -102,7 +200,7 @@ class AcousticFinderManager(private val context: Context) {
         val text = if (dndBlocked) {
             "$requesterName requested a sound alert, muted by Do Not Disturb."
         } else {
-            "$requesterName is locating this device."
+            "$requesterName is locating this device (sound + flash + haptic)."
         }
 
         val notif = NotificationCompat.Builder(context, FindlyNotificationChannels.CHANNEL_ACOUSTIC)
@@ -114,7 +212,7 @@ class AcousticFinderManager(private val context: Context) {
             .setOngoing(!dndBlocked)
             .apply {
                 if (!dndBlocked) {
-                    addAction(0, "Stop Sound", stopIntent)
+                    addAction(0, "Found It — Stop", stopIntent)
                 }
             }
             .build()

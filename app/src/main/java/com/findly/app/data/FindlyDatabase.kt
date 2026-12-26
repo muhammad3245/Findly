@@ -21,9 +21,10 @@ class FindlyTypeConverters {
         PairedDeviceEntity::class,
         DiscoveryEventEntity::class,
         LocationRecordEntity::class,
-        ConnectionTimelineEntity::class
+        ConnectionTimelineEntity::class,
+        RoomFingerprintEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 @TypeConverters(FindlyTypeConverters::class)
@@ -40,7 +41,7 @@ abstract class FindlyDatabase : RoomDatabase() {
                     context.applicationContext,
                     FindlyDatabase::class.java,
                     "findly.db"
-                ).build().also { INSTANCE = it }
+                ).fallbackToDestructiveMigration().build().also { INSTANCE = it }
             }
         }
     }

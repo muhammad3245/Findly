@@ -62,4 +62,16 @@ interface FindlyDao {
 
     @Query("DELETE FROM connection_timeline WHERE deviceId = :deviceId")
     suspend fun clearTimelineForDevice(deviceId: String)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertRoomFingerprint(room: RoomFingerprintEntity)
+
+    @Query("SELECT * FROM room_fingerprints ORDER BY calibratedAtMs DESC")
+    fun observeRoomFingerprints(): Flow<List<RoomFingerprintEntity>>
+
+    @Query("SELECT * FROM room_fingerprints")
+    suspend fun getRoomFingerprintsOnce(): List<RoomFingerprintEntity>
+
+    @Query("DELETE FROM room_fingerprints WHERE id = :id")
+    suspend fun deleteRoomFingerprint(id: Long)
 }

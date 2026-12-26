@@ -67,3 +67,14 @@ data class ConnectionTimelineEntity(
     val detail: String,
     val timestampMs: Long
 )
+
+@Entity(tableName = "room_fingerprints")
+data class RoomFingerprintEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val roomName: String,
+    val wifiBssid: String,
+    val wifiSsid: String,
+    val avgRssiDbm: Int,
+    val rttDistanceMm: Int? = null,
+    val calibratedAtMs: Long = System.currentTimeMillis()
+)

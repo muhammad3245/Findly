@@ -30,6 +30,7 @@ import com.findly.app.designsystem.CircleIconButton
 import com.findly.app.designsystem.CleanCard
 import com.findly.app.designsystem.FindlyPageHeader
 import com.findly.app.designsystem.FindlyThemeId
+import com.findly.app.designsystem.HelpBadge
 import com.findly.app.designsystem.LocalFindlyPalette
 import com.findly.app.designsystem.OverlineLabel
 import com.findly.app.designsystem.PillTone
@@ -71,11 +72,37 @@ fun NotificationSettingsScreen(
             NotifToggle("Location sharing stopped", settings.notifySharingStopped) {
                 vm.setNotificationPref("sharing_stopped", it)
             }
-            NotifToggle("Paired device battery low", settings.notifyLowBattery) {
+            NotifToggle("Paired device battery low (<15%)", settings.notifyLowBattery) {
                 vm.setNotificationPref("low_battery", it)
+            }
+            NotifToggle("Left-behind / unexpected disconnect", settings.notifyLeftBehind) {
+                vm.setNotificationPref("left_behind", it)
             }
             NotifToggle("Pairing revoked", settings.notifyPairingRevoked) {
                 vm.setNotificationPref("revoked", it)
+            }
+        }
+
+        CleanCard {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OverlineLabel("'Under Cushions' Alert Mode")
+                HelpBadge(
+                    title = "Under Cushions Alert Mode",
+                    explanation = "When a paired Finder rings this phone, Findly can blink the camera flashlight, pulse a rhythmic vibration, and start the ringtone gently before escalating."
+                )
+            }
+            NotifToggle("Camera flashlight strobe", settings.flashlightAlertEnabled) {
+                vm.setAlertOption("flashlight", it)
+            }
+            NotifToggle("Rhythmic haptic vibration", settings.hapticAlertEnabled) {
+                vm.setAlertOption("haptic", it)
+            }
+            NotifToggle("Escalating chime volume", settings.escalatingChimeEnabled) {
+                vm.setAlertOption("escalating", it)
             }
         }
         Spacer(Modifier.height(16.dp))

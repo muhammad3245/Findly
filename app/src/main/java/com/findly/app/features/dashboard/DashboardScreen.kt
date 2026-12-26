@@ -44,6 +44,7 @@ import com.findly.app.data.PairedDeviceEntity
 import com.findly.app.designsystem.CircleIconButton
 import com.findly.app.designsystem.CleanCard
 import com.findly.app.designsystem.FindlyPageHeader
+import com.findly.app.designsystem.HelpBadge
 import com.findly.app.designsystem.LocalFindlyPalette
 import com.findly.app.designsystem.OverlineLabel
 import com.findly.app.designsystem.PillTone
@@ -65,7 +66,9 @@ fun DashboardScreen(
     onOpenSettings: () -> Unit,
     onOpenNotifications: () -> Unit,
     onOpenPrivacy: () -> Unit,
-    onOpenPermissions: () -> Unit
+    onOpenPermissions: () -> Unit,
+    onOpenRoomCalibration: () -> Unit = {},
+    onOpenCloudRelay: () -> Unit = {}
 ) {
     val palette = LocalFindlyPalette.current
     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -128,7 +131,16 @@ fun DashboardScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    OverlineLabel("This Device (${settings.localDeviceName})")
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OverlineLabel("This Device (${settings.localDeviceName})")
+                        HelpBadge(
+                            title = "Device Sharing Mode",
+                            explanation = "Turn this ON on the phone you want to be able to find later. It broadcasts a secure Bluetooth LE beacon and local Wi-Fi service with a visible notification—never hidden."
+                        )
+                    }
                     Text(
                         text = if (settings.isDeviceSharingEnabled) "Sharing Availability Active" else "Sharing Paused",
                         style = MaterialTheme.typography.titleMedium,
@@ -251,6 +263,21 @@ fun DashboardScreen(
                 text = "Privacy",
                 icon = Icons.Rounded.Shield,
                 onClick = onOpenPrivacy,
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            SecondaryButton(
+                text = "Room Map",
+                onClick = onOpenRoomCalibration,
+                modifier = Modifier.weight(1f)
+            )
+            SecondaryButton(
+                text = "Cloud Relay",
+                onClick = onOpenCloudRelay,
                 modifier = Modifier.weight(1f)
             )
         }

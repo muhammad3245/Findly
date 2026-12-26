@@ -54,6 +54,7 @@ import com.findly.app.designsystem.CircleIconButton
 import com.findly.app.designsystem.CleanCard
 import com.findly.app.designsystem.FindlyMonoFontFamily
 import com.findly.app.designsystem.FindlyPageHeader
+import com.findly.app.designsystem.HelpBadge
 import com.findly.app.designsystem.LocalFindlyPalette
 import com.findly.app.designsystem.OverlineLabel
 import com.findly.app.designsystem.PillTone
@@ -79,6 +80,7 @@ fun FindNearbyScreen(
     val assessment by vm.engine.assessment.collectAsStateWithLifecycle()
     val azimuth by vm.engine.sensorGuidance.azimuthDegrees.collectAsStateWithLifecycle()
     val lastSummary by vm.engine.lastSummary.collectAsStateWithLifecycle()
+    val breadcrumb by vm.engine.breadcrumbTracker.summary.collectAsStateWithLifecycle()
 
     var showTechPanel by remember { mutableStateOf(false) }
     var showSummaryDialog by remember { mutableStateOf(false) }
@@ -132,6 +134,10 @@ fun FindNearbyScreen(
             overline = selectedDevice?.displayName ?: "No Device Selected",
             title = "Find Nearby",
             actions = {
+                HelpBadge(
+                    title = "Precision Radar",
+                    explanation = "The radar ring expands as your signal gets stronger. On UWB-capable phones, an arrow points toward the other device. On BLE-only phones, walk slowly and watch the trend ('You're getting closer')."
+                )
                 CircleIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack)
             }
         )
@@ -267,6 +273,80 @@ fun FindNearbyScreen(
                     onClick = { vm.triggerPlaySound() },
                     modifier = Modifier.weight(0.9f)
                 )
+            }
+            if (isSearching && selectedDevice != null) {
+                SecondaryButton(
+                    text = "I Found It — Stop Alert",
+                    tint = palette.positive,
+                    onClick = {
+                        vm.confirmFound(selectedDevice!!.deviceId)
+                        vm.showBanner("Device recovery confirmed")
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+
+        // Live RSSI Breadcrumb Trail Card
+        CleanCard {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OverlineLabel("RSSI Breadcrumb Trail")
+                HelpBadge(
+                    title = "What is the Breadcrumb Trail?",
+                    explanation = "As you walk around, Findly tracks your steps and Bluetooth signal strength to remember the 'Warmest Spot' where the signal was strongest."
+                )
+            }
+            if (breadcrumb.points.isEmpty()) {
+                Text(
+                    text = "Start searching and walk a few steps to record your signal trail.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.textSecondary
+                )
+            } else {
+                val warmest = breadcrumb.warmestPoint
+                Text(
+                    text = if (warmest != null) {
+                        "Warmest spot: ${warmest.rssiDbm.toInt()} dBm (${breadcrumb.stepsSinceWarmest} steps ago)"
+                    } else "Recording samples...",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = palette.accent
+                )
+                val pathColor = palette.accent
+                val warmColor = palette.positive
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(100.dp)
+                ) {
+                    val pts = breadcrumb.points
+                    val minX = pts.minOf { it.xMeters }
+                    val maxX = pts.maxOf { it.xMeters }
+                    val minY = pts.minOf { it.yMeters }
+                    val maxY = pts.maxOf { it.yMeters }
+                    val spanX = (maxX - minX).coerceAtLeast(1f)
+                    val spanY = (maxY - minY).coerceAtLeast(1f)
+                    fun toOffset(p: BreadcrumbPoint): Offset {
+                        val nx = (p.xMeters - minX) / spanX
+                        val ny = (p.yMeters - minY) / spanY
+                        return Offset(24f + nx * (size.width - 48f), 16f + (1f - ny) * (size.height - 32f))
+                    }
+                    for (i in 1 until pts.size) {
+                        drawLine(
+                            color = pathColor,
+                            start = toOffset(pts[i - 1]),
+                            end = toOffset(pts[i]),
+                            strokeWidth = 4f,
+                            cap = StrokeCap.Round
+                        )
+                    }
+                    warmest?.let { w ->
+                        drawCircle(color = warmColor, radius = 10f, center = toOffset(w))
+                    }
+                }
             }
         }
 

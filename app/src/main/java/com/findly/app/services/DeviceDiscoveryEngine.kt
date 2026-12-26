@@ -1,7 +1,10 @@
 package com.findly.app.services
 
+import android.app.NotificationManager
 import android.content.Context
 import android.os.Build
+import androidx.core.app.NotificationCompat
+import com.findly.app.R
 import com.findly.app.data.ConnectionState
 import com.findly.app.data.ConnectionTimelineEntity
 import com.findly.app.data.DiscoveryEventEntity
@@ -14,10 +17,12 @@ import com.findly.app.features.bluetooth.BleDiscoveryManager
 import com.findly.app.features.bluetooth.BluetoothClassicManager
 import com.findly.app.features.compatibility.HardwareCompatibilityInspector
 import com.findly.app.features.discovery.AcousticFinderManager
+import com.findly.app.features.discovery.BreadcrumbTrailTracker
 import com.findly.app.features.discovery.NearbyDiscoveryManager
 import com.findly.app.features.discovery.SensorGuidanceManager
 import com.findly.app.features.location.LocationSyncManager
 import com.findly.app.features.uwb.UwbDiscoveryManager
+import com.findly.app.features.wifi.RoomCalibrationManager
 import com.findly.app.features.wifi.WifiAdvancedManagers
 import com.findly.app.features.wifi.WifiLocalNetworkManager
 import com.findly.app.security.FindlyCrypto
@@ -56,6 +61,12 @@ class DeviceDiscoveryEngine(
     val locationSyncManager = LocationSyncManager(context)
     val sensorGuidance = SensorGuidanceManager(context)
     val acousticFinder = AcousticFinderManager(context)
+    val roomCalibration = RoomCalibrationManager(context, dao)
+    val breadcrumbTracker = BreadcrumbTrailTracker(
+        context = context,
+        azimuthProvider = { sensorGuidance.azimuthDegrees.value },
+        rssiProvider = { bleManager.result.value.filteredSignalDbm }
+    )
 
     private val _targetDevice = MutableStateFlow<PairedDeviceEntity?>(null)
     private val _isSearching = MutableStateFlow(false)
@@ -178,8 +189,14 @@ class DeviceDiscoveryEngine(
         val onPlaySound: (String) -> Unit = { senderId ->
             scope.launch(Dispatchers.Main) {
                 val device = dao.getDeviceOnce(senderId)
+                val s = preferences.settingsFlow.first()
                 if (device != null && !device.isSharingPaused && device.allowSoundRequests) {
-                    acousticFinder.startSoundIfAllowed(device.displayName)
+                    acousticFinder.startSoundIfAllowed(
+                        requesterName = device.displayName,
+                        enableFlashlight = s.flashlightAlertEnabled,
+                        enableHaptic = s.hapticAlertEnabled,
+                        escalating = s.escalatingChimeEnabled
+                    )
                 }
             }
         }
@@ -221,6 +238,8 @@ class DeviceDiscoveryEngine(
         uwbManager.startRangingIfSupported()
         wifiAdvanced.startDiscovery(device.displayName)
         sensorGuidance.start()
+        breadcrumbTracker.start()
+        FindlyForegroundService.updateFindingNotification(context, "Scanning for ${device.displayName}...")
 
         scope.launch(Dispatchers.IO) {
             locationSyncManager.fetchBestLocation()
@@ -267,6 +286,38 @@ class DeviceDiscoveryEngine(
         uwbManager.stopRanging()
         wifiAdvanced.stopDiscovery()
         sensorGuidance.stop()
+        breadcrumbTracker.stop()
+        FindlyForegroundService.stopFindingNotification(context)
+    }
+
+    fun confirmDeviceFound(deviceId: String) {
+        acousticFinder.stopSound()
+        stopNearbySearch()
+        scope.launch(Dispatchers.IO) {
+            dao.insertTimelineEvent(
+                ConnectionTimelineEntity(
+                    deviceId = deviceId,
+                    eventType = "FOUND_CONFIRMED",
+                    isRecorded = true,
+                    detail = "User confirmed device recovery",
+                    timestampMs = System.currentTimeMillis()
+                )
+            )
+        }
+    }
+
+    fun checkLowBatteryAlert(device: PairedDeviceEntity, notifyEnabled: Boolean) {
+        val pct = device.lastBatteryPercent ?: return
+        if (notifyEnabled && pct in 1..15) {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val notif = NotificationCompat.Builder(context, FindlyNotificationChannels.CHANNEL_ALERTS)
+                .setSmallIcon(R.drawable.ic_tile_radar)
+                .setContentTitle("${device.displayName} Battery Low ($pct%)")
+                .setContentText("Find your phone soon before its battery runs out.")
+                .setAutoCancel(true)
+                .build()
+            nm.notify(device.deviceId.hashCode(), notif)
+        }
     }
 
     fun requestPlaySound(deviceId: String): Boolean {

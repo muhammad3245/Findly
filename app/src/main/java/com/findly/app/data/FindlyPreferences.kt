@@ -48,7 +48,13 @@ data class FindlyUserSettings(
     val notifyDeviceReconnected: Boolean = true,
     val notifySharingStopped: Boolean = true,
     val notifyLowBattery: Boolean = true,
-    val notifyPairingRevoked: Boolean = true
+    val notifyPairingRevoked: Boolean = true,
+    val notifyLeftBehind: Boolean = true,
+    val flashlightAlertEnabled: Boolean = true,
+    val hapticAlertEnabled: Boolean = true,
+    val escalatingChimeEnabled: Boolean = true,
+    val cloudRelayEnabled: Boolean = false,
+    val cloudRelayUrl: String = ""
 )
 
 class FindlyPreferences(private val context: Context) {
@@ -71,7 +77,13 @@ class FindlyPreferences(private val context: Context) {
             notifyDeviceReconnected = prefs[KEY_N_RECONNECTED] ?: true,
             notifySharingStopped = prefs[KEY_N_SHARING_STOPPED] ?: true,
             notifyLowBattery = prefs[KEY_N_LOW_BATTERY] ?: true,
-            notifyPairingRevoked = prefs[KEY_N_REVOKED] ?: true
+            notifyPairingRevoked = prefs[KEY_N_REVOKED] ?: true,
+            notifyLeftBehind = prefs[KEY_N_LEFT_BEHIND] ?: true,
+            flashlightAlertEnabled = prefs[KEY_FLASHLIGHT_ALERT] ?: true,
+            hapticAlertEnabled = prefs[KEY_HAPTIC_ALERT] ?: true,
+            escalatingChimeEnabled = prefs[KEY_ESCALATING_CHIME] ?: true,
+            cloudRelayEnabled = prefs[KEY_CLOUD_RELAY_ENABLED] ?: false,
+            cloudRelayUrl = prefs[KEY_CLOUD_RELAY_URL] ?: ""
         )
     }
 
@@ -100,7 +112,21 @@ class FindlyPreferences(private val context: Context) {
             "sharing_stopped" -> it[KEY_N_SHARING_STOPPED] = enabled
             "low_battery" -> it[KEY_N_LOW_BATTERY] = enabled
             "revoked" -> it[KEY_N_REVOKED] = enabled
+            "left_behind" -> it[KEY_N_LEFT_BEHIND] = enabled
         }
+    }
+
+    suspend fun setAlertOption(key: String, enabled: Boolean) = context.dataStore.edit {
+        when (key) {
+            "flashlight" -> it[KEY_FLASHLIGHT_ALERT] = enabled
+            "haptic" -> it[KEY_HAPTIC_ALERT] = enabled
+            "escalating" -> it[KEY_ESCALATING_CHIME] = enabled
+        }
+    }
+
+    suspend fun setCloudRelay(enabled: Boolean, url: String) = context.dataStore.edit {
+        it[KEY_CLOUD_RELAY_ENABLED] = enabled
+        it[KEY_CLOUD_RELAY_URL] = url.trim()
     }
 
     companion object {
@@ -121,5 +147,11 @@ class FindlyPreferences(private val context: Context) {
         private val KEY_N_SHARING_STOPPED = booleanPreferencesKey("n_sharing_stopped")
         private val KEY_N_LOW_BATTERY = booleanPreferencesKey("n_low_battery")
         private val KEY_N_REVOKED = booleanPreferencesKey("n_revoked")
+        private val KEY_N_LEFT_BEHIND = booleanPreferencesKey("n_left_behind")
+        private val KEY_FLASHLIGHT_ALERT = booleanPreferencesKey("flashlight_alert")
+        private val KEY_HAPTIC_ALERT = booleanPreferencesKey("haptic_alert")
+        private val KEY_ESCALATING_CHIME = booleanPreferencesKey("escalating_chime")
+        private val KEY_CLOUD_RELAY_ENABLED = booleanPreferencesKey("cloud_relay_enabled")
+        private val KEY_CLOUD_RELAY_URL = stringPreferencesKey("cloud_relay_url")
     }
 }

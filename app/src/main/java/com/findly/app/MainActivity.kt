@@ -51,15 +51,18 @@ import com.findly.app.features.discovery.ConnectionTimelineScreen
 import com.findly.app.features.discovery.DiscoveryHistoryScreen
 import com.findly.app.features.discovery.FindNearbyScreen
 import com.findly.app.features.discovery.MultiTechPanelScreen
+import com.findly.app.features.location.CloudRelayScreen
 import com.findly.app.features.location.LocationMapScreen
 import com.findly.app.features.onboarding.AccountSetupScreen
 import com.findly.app.features.onboarding.OnboardingScreen
+import com.findly.app.features.pairing.NfcPairingHelper
 import com.findly.app.features.pairing.PairingScreen
 import com.findly.app.features.settings.AppSettingsScreen
 import com.findly.app.features.settings.BatteryProfilesScreen
 import com.findly.app.features.settings.NotificationSettingsScreen
 import com.findly.app.features.settings.PermissionsScreen
 import com.findly.app.features.settings.PrivacyDashboardScreen
+import com.findly.app.features.wifi.RoomCalibrationScreen
 import com.findly.app.navigation.FindlyRoutes
 import com.findly.app.services.FindlyWidgetProvider
 import kotlinx.coroutines.delay
@@ -69,10 +72,17 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val launchRoute = intent?.getStringExtra(FindlyWidgetProvider.EXTRA_START_ROUTE)
+        val nfcUri = NfcPairingHelper.extractPairingUriFromIntent(intent)
 
         setContent {
             val vm: FindlyViewModel = viewModel()
             val settings by vm.settings.collectAsStateWithLifecycle()
+
+            LaunchedEffect(nfcUri) {
+                if (nfcUri != null) {
+                    vm.showBanner("NFC pairing tag detected — open Pair Device to confirm")
+                }
+            }
 
             FindlyTheme(
                 themeId = settings.themeId,
@@ -198,7 +208,9 @@ private fun FindlyRootApp(
                         onOpenSettings = { navController.navigate(FindlyRoutes.APP_SETTINGS) },
                         onOpenNotifications = { navController.navigate(FindlyRoutes.NOTIFICATION_SETTINGS) },
                         onOpenPrivacy = { navController.navigate(FindlyRoutes.PRIVACY_DASHBOARD) },
-                        onOpenPermissions = { navController.navigate(FindlyRoutes.PERMISSIONS) }
+                        onOpenPermissions = { navController.navigate(FindlyRoutes.PERMISSIONS) },
+                        onOpenRoomCalibration = { navController.navigate(FindlyRoutes.ROOM_CALIBRATION) },
+                        onOpenCloudRelay = { navController.navigate(FindlyRoutes.CLOUD_RELAY) }
                     )
                 }
 
@@ -318,6 +330,20 @@ private fun FindlyRootApp(
 
                 composable(FindlyRoutes.BATTERY_PROFILES) {
                     BatteryProfilesScreen(
+                        vm = vm,
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable(FindlyRoutes.ROOM_CALIBRATION) {
+                    RoomCalibrationScreen(
+                        vm = vm,
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable(FindlyRoutes.CLOUD_RELAY) {
+                    CloudRelayScreen(
                         vm = vm,
                         onBack = { navController.popBackStack() }
                     )
