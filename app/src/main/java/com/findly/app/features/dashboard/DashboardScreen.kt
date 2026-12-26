@@ -1,0 +1,399 @@
+package com.findly.app.features.dashboard
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.compose.material.icons.rounded.Bluetooth
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Radar
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.findly.app.FindlyViewModel
+import com.findly.app.data.ConnectionState
+import com.findly.app.data.PairedDeviceEntity
+import com.findly.app.designsystem.CircleIconButton
+import com.findly.app.designsystem.CleanCard
+import com.findly.app.designsystem.FindlyPageHeader
+import com.findly.app.designsystem.LocalFindlyPalette
+import com.findly.app.designsystem.OverlineLabel
+import com.findly.app.designsystem.PillTone
+import com.findly.app.designsystem.PrimaryButton
+import com.findly.app.designsystem.SecondaryButton
+import com.findly.app.designsystem.StatusPill
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+@Composable
+fun DashboardScreen(
+    vm: FindlyViewModel,
+    onOpenFindNearby: () -> Unit,
+    onOpenLocationMap: () -> Unit,
+    onOpenPairing: () -> Unit,
+    onOpenDeviceDetails: (String) -> Unit,
+    onOpenDiagnostics: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenNotifications: () -> Unit,
+    onOpenPrivacy: () -> Unit,
+    onOpenPermissions: () -> Unit
+) {
+    val palette = LocalFindlyPalette.current
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val devices by vm.pairedDevices.collectAsStateWithLifecycle()
+    val selected by vm.selectedDevice.collectAsStateWithLifecycle()
+    val assessment by vm.engine.assessment.collectAsStateWithLifecycle()
+    val connectivity by vm.engine.locationSyncManager.connectivity.collectAsStateWithLifecycle()
+    val isRinging by vm.engine.acousticFinder.isRinging.collectAsStateWithLifecycle()
+    val requester by vm.engine.acousticFinder.activeRequester.collectAsStateWithLifecycle()
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(palette.bg)
+            .verticalScroll(rememberScrollState())
+            .padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        FindlyPageHeader(
+            overline = "Findly Ecosystem • ${settings.deviceRole.label}",
+            title = "Findly",
+            actions = {
+                CircleIconButton(Icons.Rounded.Notifications, "Notifications", onOpenNotifications)
+                CircleIconButton(Icons.Rounded.Settings, "Settings", onOpenSettings)
+                CircleIconButton(Icons.Rounded.Add, "Pair Device", onOpenPairing)
+            }
+        )
+
+        // Active acoustic alert banner on Device
+        if (isRinging) {
+            CleanCard(subtle = true) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        StatusPill("Sound Alert Active", tone = PillTone.WARNING)
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "${requester ?: "Paired Finder"} is ringing this device.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = palette.textPrimary
+                        )
+                    }
+                    SecondaryButton(
+                        text = "Stop Sound",
+                        tint = palette.negative,
+                        onClick = { vm.engine.acousticFinder.stopSound() }
+                    )
+                }
+            }
+        }
+
+        // Device Sharing (Advertiser) quick toggle card
+        CleanCard {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    OverlineLabel("This Device (${settings.localDeviceName})")
+                    Text(
+                        text = if (settings.isDeviceSharingEnabled) "Sharing Availability Active" else "Sharing Paused",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = palette.textPrimary
+                    )
+                    Text(
+                        text = "Network: ${connectivity.transportLabel} • Interval: ${settings.locationIntervalMinutes}m",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.textSecondary
+                    )
+                }
+                Switch(
+                    checked = settings.isDeviceSharingEnabled,
+                    onCheckedChange = { vm.toggleDeviceSharing(it) }
+                )
+            }
+        }
+
+        // Primary Paired Device Card
+        val currentDevice = selected
+        if (currentDevice != null) {
+            PairedDeviceOverviewCard(
+                device = currentDevice,
+                onFindNearby = onOpenFindNearby,
+                onLastLocation = onOpenLocationMap,
+                onOpenDetails = { onOpenDeviceDetails(currentDevice.deviceId) }
+            )
+        } else {
+            CleanCard {
+                OverlineLabel("No Paired Devices")
+                Text(
+                    text = "Pair your other Android phone",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = palette.textPrimary
+                )
+                Text(
+                    text = "Install Findly on both phones and scan the cryptographic QR code to enable multi-technology finding.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = palette.textSecondary
+                )
+                PrimaryButton(
+                    text = "Pair New Device",
+                    icon = Icons.Rounded.Add,
+                    onClick = onOpenPairing
+                )
+            }
+        }
+
+        // Smart Recommendation
+        assessment.recommendation?.let { rec ->
+            CleanCard(subtle = true) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        OverlineLabel("Smart Recommendation")
+                        Text(rec.title, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
+                        Text(rec.reason, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+                    }
+                    SecondaryButton(
+                        text = rec.actionLabel,
+                        onClick = {
+                            when (rec.actionKey) {
+                                "find_nearby" -> onOpenFindNearby()
+                                "last_location" -> onOpenLocationMap()
+                                "permissions" -> onOpenPermissions()
+                                "play_sound" -> vm.triggerPlaySound()
+                                else -> onOpenDiagnostics()
+                            }
+                        }
+                    )
+                }
+            }
+        }
+
+        // Other Paired Devices
+        if (devices.size > 1) {
+            OverlineLabel("All Paired Devices (${devices.size})")
+            devices.forEach { dev ->
+                CleanCard(
+                    padding = 14.dp,
+                    onClick = {
+                        vm.selectDevice(dev.deviceId)
+                        onOpenDeviceDetails(dev.deviceId)
+                    }
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(dev.displayName, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
+                            Text(dev.modelName, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+                        }
+                        StatusPill(
+                            text = dev.lastConnectionState.name,
+                            tone = if (dev.lastConnectionState == ConnectionState.ONLINE) PillTone.POSITIVE else PillTone.NEUTRAL
+                        )
+                        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = palette.textMuted)
+                    }
+                }
+            }
+        }
+
+        // Quick Tools Row
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            SecondaryButton(
+                text = "Diagnostics",
+                icon = Icons.Rounded.Radar,
+                onClick = onOpenDiagnostics,
+                modifier = Modifier.weight(1f)
+            )
+            SecondaryButton(
+                text = "Privacy",
+                icon = Icons.Rounded.Shield,
+                onClick = onOpenPrivacy,
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Spacer(Modifier.height(16.dp))
+    }
+}
+
+@Composable
+private fun PairedDeviceOverviewCard(
+    device: PairedDeviceEntity,
+    onFindNearby: () -> Unit,
+    onLastLocation: () -> Unit,
+    onOpenDetails: () -> Unit
+) {
+    val palette = LocalFindlyPalette.current
+    val statusTone = when {
+        device.isSharingPaused -> PillTone.WARNING
+        device.lastConnectionState == ConnectionState.ONLINE -> PillTone.POSITIVE
+        device.lastConnectionState == ConnectionState.CACHED -> PillTone.ACCENT
+        else -> PillTone.NEUTRAL
+    }
+    val statusText = if (device.isSharingPaused) "SHARING PAUSED" else device.lastConnectionState.name
+
+    CleanCard(onClick = onOpenDetails) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(CircleShape)
+                        .background(palette.accentSoft),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.PhoneAndroid, contentDescription = null, tint = palette.accent)
+                }
+                Column {
+                    Text(device.displayName, style = MaterialTheme.typography.titleLarge, color = palette.textPrimary)
+                    Text(device.modelName, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+                }
+            }
+            StatusPill(statusText, tone = statusTone)
+        }
+
+        // Telemetry row (explicitly distinguishes live vs cached/last-known)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            MiniTelemetryChip(
+                icon = Icons.Rounded.BatteryChargingFull,
+                label = device.lastBatteryPercent?.let { "$it%" } ?: "--%",
+                modifier = Modifier.weight(1f)
+            )
+            MiniTelemetryChip(
+                icon = Icons.Rounded.Bluetooth,
+                label = when (device.lastBluetoothAvailable) {
+                    true -> "BT On"
+                    false -> "BT Off"
+                    null -> "BT ?"
+                },
+                modifier = Modifier.weight(1f)
+            )
+            MiniTelemetryChip(
+                icon = Icons.Rounded.Wifi,
+                label = when (device.lastWifiAvailable) {
+                    true -> "Wi-Fi"
+                    false -> "No Wi-Fi"
+                    null -> "Wi-Fi ?"
+                },
+                modifier = Modifier.weight(1f)
+            )
+            MiniTelemetryChip(
+                icon = Icons.Rounded.Public,
+                label = when (device.lastInternetAvailable) {
+                    true -> "Online"
+                    false -> "Offline"
+                    null -> "Net ?"
+                },
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        Text(
+            text = "Last detected: ${formatTimestamp(device.lastSeenMs)} • Last sync: ${formatTimestamp(device.lastSyncMs)}",
+            style = MaterialTheme.typography.bodySmall,
+            color = palette.textSecondary
+        )
+        Text(
+            text = if (device.lastKnownLat != null && device.lastKnownLng != null) {
+                "Last-known: ${String.format("%.4f, %.4f", device.lastKnownLat, device.lastKnownLng)} (±${device.lastKnownAccuracyMeters?.toInt() ?: 0}m)"
+            } else {
+                "Last-known location: Not yet synchronized"
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = palette.textMuted
+        )
+
+        Spacer(Modifier.height(4.dp))
+        PrimaryButton(
+            text = "Find Nearby",
+            icon = Icons.Rounded.Radar,
+            onClick = onFindNearby
+        )
+        SecondaryButton(
+            text = "Last Known Location",
+            icon = Icons.Rounded.LocationOn,
+            onClick = onLastLocation,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+@Composable
+private fun MiniTelemetryChip(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalFindlyPalette.current
+    Row(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(palette.bgSubtle)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, tint = palette.textSecondary, modifier = Modifier.size(14.dp))
+        Spacer(Modifier.size(4.dp))
+        Text(label, style = MaterialTheme.typography.labelMedium, color = palette.textPrimary)
+    }
+}
+
+fun formatTimestamp(ms: Long?): String {
+    if (ms == null) return "Never"
+    val fmt = SimpleDateFormat("MMM d, HH:mm:ss", Locale.getDefault())
+    return fmt.format(Date(ms))
+}

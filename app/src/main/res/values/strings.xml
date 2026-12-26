@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Findly</string>
+    <string name="tile_find_nearby">Find Nearby</string>
+    <string name="widget_description">Quick status and Find Nearby launcher for your paired Findly device.</string>
+</resources>
