@@ -10,10 +10,10 @@ import androidx.compose.ui.unit.sp
 import com.findly.app.R
 
 val FindlySansFontFamily = FontFamily(
-    Font(resId = R.font.dm_sans, weight = FontWeight.Normal),
-    Font(resId = R.font.dm_sans, weight = FontWeight.Medium),
-    Font(resId = R.font.dm_sans, weight = FontWeight.SemiBold),
-    Font(resId = R.font.dm_sans, weight = FontWeight.Bold)
+    Font(resId = R.font.sf_pro_rounded_regular, weight = FontWeight.Normal),
+    Font(resId = R.font.sf_pro_rounded_medium, weight = FontWeight.Medium),
+    Font(resId = R.font.sf_pro_rounded_semibold, weight = FontWeight.SemiBold),
+    Font(resId = R.font.sf_pro_rounded_bold, weight = FontWeight.Bold)
 )
 
 val FindlyMonoFontFamily = FontFamily(
