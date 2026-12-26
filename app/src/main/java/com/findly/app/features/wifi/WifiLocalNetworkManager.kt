@@ -98,22 +98,28 @@ class WifiLocalNetworkManager(
     private var onPlaySoundRequested: ((String) -> Unit)? = null
     private var onIncomingPairAccepted: ((senderId: String, senderName: String, senderModel: String, token: String) -> Unit)? = null
     private var onRemoteUnpaired: ((String) -> Unit)? = null
+    private var onLatencyMeasured: ((Long) -> Unit)? = null
 
     fun setCallbacks(
         localNameProvider: () -> String,
         telemetryProvider: () -> DeviceTelemetryPayload,
         onRemoteTelemetry: (DeviceTelemetryPayload) -> Unit,
-        onPlaySoundRequested: (String) -> Unit,
+        onPlaySoundRequested: (String, String) -> Unit,
         onIncomingPairAccepted: (senderId: String, senderName: String, senderModel: String, token: String) -> Unit,
-        onRemoteUnpaired: (String) -> Unit = {}
+        onRemoteUnpaired: (String) -> Unit = {},
+        onLatencyMeasured: (Long) -> Unit = {}
     ) {
         this.localNameProvider = localNameProvider
         this.telemetryProvider = telemetryProvider
         this.onRemoteTelemetry = onRemoteTelemetry
-        this.onPlaySoundRequested = onPlaySoundRequested
+        this.onPlaySoundRequested = { id -> onPlaySoundRequested(id, "SOUND") }
         this.onIncomingPairAccepted = onIncomingPairAccepted
         this.onRemoteUnpaired = onRemoteUnpaired
+        this.onLatencyMeasured = onLatencyMeasured
+        this.onCommandRequested = onPlaySoundRequested
     }
+
+    private var onCommandRequested: ((String, String) -> Unit)? = null
 
     fun startServerAndRegisterNsd() {
         if (serverSocket != null && serverSocket?.isClosed == false) return
@@ -341,6 +347,22 @@ class WifiLocalNetworkManager(
         return sendPacketToDiscovered(targetId, "PLAY_SOUND", "{}")
     }
 
+    fun sendFlashOnly(targetId: String): Boolean {
+        if (discoveredHost == null) {
+            val match = _discoveredPeers.value.firstOrNull { it.deviceIdPrefix == targetId.take(8) }
+            if (match != null) discoveredHost = match.host to match.port
+        }
+        return sendPacketToDiscovered(targetId, "FLASH_ONLY", "{}")
+    }
+
+    fun sendVibrateOnly(targetId: String): Boolean {
+        if (discoveredHost == null) {
+            val match = _discoveredPeers.value.firstOrNull { it.deviceIdPrefix == targetId.take(8) }
+            if (match != null) discoveredHost = match.host to match.port
+        }
+        return sendPacketToDiscovered(targetId, "VIBRATE_ONLY", "{}")
+    }
+
     private fun sendPacketToDiscovered(targetId: String, type: String, payloadJson: String): Boolean {
         val (host, port) = discoveredHost ?: return false
         val secret = crypto.getSharedSecret(targetId) ?: return false
@@ -350,9 +372,12 @@ class WifiLocalNetworkManager(
                     socket.soTimeout = 4000
                     val writer = PrintWriter(socket.getOutputStream(), true)
                     val reader = BufferedReader(InputStreamReader(socket.getInputStream()))
+                    val tStart = System.currentTimeMillis()
                     val packet = crypto.createSignedPacket(type, targetId, payloadJson, secret)
                     writer.println(crypto.serializePacket(packet))
                     val replyRaw = reader.readLine() ?: return@use
+                    val rttMs = (System.currentTimeMillis() - tStart).coerceAtLeast(1L)
+                    onLatencyMeasured?.invoke(rttMs)
                     val reply = crypto.deserializePacket(replyRaw) ?: return@use
                     if (reply.type == "UNPAIRED") {
                         onRemoteUnpaired?.invoke(targetId)
@@ -438,9 +463,9 @@ class WifiLocalNetworkManager(
                         val reply = crypto.createSignedPacket("STATUS", packet.senderId, payload, secret)
                         writer.println(crypto.serializePacket(reply))
                     }
-                    "PLAY_SOUND" -> {
-                        onPlaySoundRequested?.invoke(packet.senderId)
-                        val ack = crypto.createSignedPacket("ACK", packet.senderId, "{\"sound\":true}", secret)
+                    "PLAY_SOUND", "FLASH_ONLY", "VIBRATE_ONLY" -> {
+                        onCommandRequested?.invoke(packet.senderId, packet.type)
+                        val ack = crypto.createSignedPacket("ACK", packet.senderId, "{\"ok\":true}", secret)
                         writer.println(crypto.serializePacket(ack))
                     }
                 }

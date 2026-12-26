@@ -276,6 +276,24 @@ class FindlyViewModel(application: Application) : AndroidViewModel(application) 
         )
     }
 
+    fun triggerFlashOnly(device: PairedDeviceEntity? = selectedDevice.value) {
+        if (device == null) return
+        val sent = engine.wifiLocalManager.sendFlashOnly(device.deviceId)
+        showBanner(if (sent) "Flashlight pulse sent to ${device.displayName}" else "Connect to same Wi-Fi first")
+    }
+
+    fun triggerVibrateOnly(device: PairedDeviceEntity? = selectedDevice.value) {
+        if (device == null) return
+        val sent = engine.wifiLocalManager.sendVibrateOnly(device.deviceId)
+        showBanner(if (sent) "Silent buzz sent to ${device.displayName}" else "Connect to same Wi-Fi first")
+    }
+
+    fun pingNow(device: PairedDeviceEntity? = selectedDevice.value) {
+        if (device == null) return
+        engine.wifiLocalManager.pingRemote(device.deviceId)
+        showBanner("Pinging ${device.displayName} over Wi-Fi...")
+    }
+
     fun setHomeSearchMode(enabled: Boolean) {
         engine.setHomeSearchMode(enabled)
     }

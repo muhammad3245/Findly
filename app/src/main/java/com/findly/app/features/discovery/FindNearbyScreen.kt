@@ -242,9 +242,25 @@ fun FindNearbyScreen(
                 style = MaterialTheme.typography.titleMedium,
                 color = palette.textPrimary
             )
+            val filteredDbm = assessment.results[DiscoveryTechnology.BLE]?.filteredSignalDbm
+            val heatLabel = when {
+                filteredDbm == null -> if (isSearching) "Listening for Bluetooth signal..." else "Tap Start Search to begin"
+                filteredDbm >= -55f -> "HOT — Right next to you! (${filteredDbm.toInt()} dBm)"
+                filteredDbm >= -68f -> "WARM — In the same room (${filteredDbm.toInt()} dBm)"
+                filteredDbm >= -80f -> "COOL — Nearby, keep walking (${filteredDbm.toInt()} dBm)"
+                else -> "COLD — Weak signal (${filteredDbm.toInt()} dBm)"
+            }
+            val heatTone = when {
+                filteredDbm == null -> PillTone.NEUTRAL
+                filteredDbm >= -55f -> PillTone.POSITIVE
+                filteredDbm >= -68f -> PillTone.ACCENT
+                filteredDbm >= -80f -> PillTone.WARNING
+                else -> PillTone.NEUTRAL
+            }
+            StatusPill(text = heatLabel, tone = heatTone)
             Text(
                 text = "Trend: ${assessment.signalTrend.label}" +
-                    if (!assessment.isDirectionalSupported) " • Directional arrow hidden (requires UWB)" else "",
+                    if (!assessment.isDirectionalSupported) " • Walk slowly for 3s to update trend" else "",
                 style = MaterialTheme.typography.bodySmall,
                 color = palette.textSecondary
             )

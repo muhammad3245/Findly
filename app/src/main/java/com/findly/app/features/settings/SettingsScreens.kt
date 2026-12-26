@@ -104,6 +104,19 @@ fun NotificationSettingsScreen(
             NotifToggle("Escalating chime volume", settings.escalatingChimeEnabled) {
                 vm.setAlertOption("escalating", it)
             }
+            SecondaryButton(
+                text = "Test Alert on This Phone (3s)",
+                onClick = {
+                    val ok = vm.engine.acousticFinder.startSoundIfAllowed(
+                        requesterName = "Self Test",
+                        enableFlashlight = settings.flashlightAlertEnabled,
+                        enableHaptic = settings.hapticAlertEnabled,
+                        escalating = settings.escalatingChimeEnabled
+                    )
+                    if (!ok) vm.showBanner("Muted by Do Not Disturb / Silent mode")
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
         }
         Spacer(Modifier.height(16.dp))
     }

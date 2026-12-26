@@ -84,6 +84,9 @@ class DeviceDiscoveryEngine(
     private val _unpairedRemoteIds = MutableStateFlow<Set<String>>(emptySet())
     val unpairedRemoteIds: StateFlow<Set<String>> = _unpairedRemoteIds.asStateFlow()
 
+    private val _lastPingLatencyMs = MutableStateFlow<Long?>(null)
+    val lastPingLatencyMs: StateFlow<Long?> = _lastPingLatencyMs.asStateFlow()
+
     private var sessionStartMs: Long = 0L
     private var initialDistanceMeters: Float? = null
     private var lastLoggedTech: DiscoveryTechnology? = null
@@ -243,17 +246,21 @@ class DeviceDiscoveryEngine(
                 }
             }
         }
-        val onPlaySound: (String) -> Unit = { senderId ->
+        val onCommand: (String, String) -> Unit = { senderId, cmd ->
             scope.launch(Dispatchers.Main) {
                 val device = dao.getDeviceOnce(senderId)
                 val s = preferences.settingsFlow.first()
                 if (device != null && !device.isSharingPaused && device.allowSoundRequests) {
-                    acousticFinder.startSoundIfAllowed(
-                        requesterName = device.displayName,
-                        enableFlashlight = s.flashlightAlertEnabled,
-                        enableHaptic = s.hapticAlertEnabled,
-                        escalating = s.escalatingChimeEnabled
-                    )
+                    when (cmd) {
+                        "FLASH_ONLY" -> acousticFinder.triggerFlashOnly(device.displayName)
+                        "VIBRATE_ONLY" -> acousticFinder.triggerVibrateOnly(device.displayName)
+                        else -> acousticFinder.startSoundIfAllowed(
+                            requesterName = device.displayName,
+                            enableFlashlight = s.flashlightAlertEnabled,
+                            enableHaptic = s.hapticAlertEnabled,
+                            escalating = s.escalatingChimeEnabled
+                        )
+                    }
                 }
             }
         }
@@ -289,12 +296,13 @@ class DeviceDiscoveryEngine(
             localNameProvider = { "${Build.MANUFACTURER} ${Build.MODEL}".trim() },
             telemetryProvider = telemetryProvider,
             onRemoteTelemetry = onRemoteTelemetry,
-            onPlaySoundRequested = onPlaySound,
+            onPlaySoundRequested = onCommand,
             onIncomingPairAccepted = onIncomingPair,
-            onRemoteUnpaired = { id -> _unpairedRemoteIds.value = _unpairedRemoteIds.value + id }
+            onRemoteUnpaired = { id -> _unpairedRemoteIds.value = _unpairedRemoteIds.value + id },
+            onLatencyMeasured = { ms -> _lastPingLatencyMs.value = ms }
         )
-        nearbyManager.setCallbacks(telemetryProvider, onRemoteTelemetry, onPlaySound)
-        bleManager.setSoundRequestHandler(onPlaySound)
+        nearbyManager.setCallbacks(telemetryProvider, onRemoteTelemetry) { id -> onCommand(id, "PLAY_SOUND") }
+        bleManager.setSoundRequestHandler { id -> onCommand(id, "PLAY_SOUND") }
     }
 
     fun setHomeSearchMode(enabled: Boolean) {

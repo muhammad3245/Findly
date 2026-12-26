@@ -24,13 +24,16 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.NetworkPing
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Icon
@@ -87,6 +90,7 @@ fun DashboardScreen(
     val isRinging by vm.engine.acousticFinder.isRinging.collectAsStateWithLifecycle()
     val requester by vm.engine.acousticFinder.activeRequester.collectAsStateWithLifecycle()
     val unpairedIds by vm.engine.unpairedRemoteIds.collectAsStateWithLifecycle()
+    val lastLatency by vm.engine.lastPingLatencyMs.collectAsStateWithLifecycle()
     val inspector = vm.engine.compatibilityInspector
     val needsPermissions = !inspector.hasBtPermissions() || !inspector.hasFineLocation()
 
@@ -245,8 +249,12 @@ fun DashboardScreen(
             }
             PairedDeviceOverviewCard(
                 device = currentDevice,
+                latencyMs = lastLatency,
                 onFindNearby = onOpenFindNearby,
                 onPlaySound = { vm.triggerPlaySound(currentDevice) },
+                onFlashOnly = { vm.triggerFlashOnly(currentDevice) },
+                onVibrateOnly = { vm.triggerVibrateOnly(currentDevice) },
+                onPingNow = { vm.pingNow(currentDevice) },
                 onLastLocation = onOpenLocationMap,
                 onOpenDetails = { onOpenDeviceDetails(currentDevice.deviceId) }
             )
@@ -370,8 +378,12 @@ fun DashboardScreen(
 @Composable
 private fun PairedDeviceOverviewCard(
     device: PairedDeviceEntity,
+    latencyMs: Long?,
     onFindNearby: () -> Unit,
     onPlaySound: () -> Unit,
+    onFlashOnly: () -> Unit,
+    onVibrateOnly: () -> Unit,
+    onPingNow: () -> Unit,
     onLastLocation: () -> Unit,
     onOpenDetails: () -> Unit
 ) {
@@ -475,7 +487,8 @@ private fun PairedDeviceOverviewCard(
         }
 
         Text(
-            text = "Last detected: ${formatTimestamp(device.lastSeenMs)} • Last sync: ${formatTimestamp(device.lastSyncMs)}",
+            text = "Last detected: ${formatTimestamp(device.lastSeenMs)} • Last sync: ${formatTimestamp(device.lastSyncMs)}" +
+                (latencyMs?.let { " • Ping: ${it}ms" } ?: ""),
             style = MaterialTheme.typography.bodySmall,
             color = palette.textSecondary
         )
@@ -497,12 +510,35 @@ private fun PairedDeviceOverviewCard(
         )
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             SecondaryButton(
-                text = "Ring Phone",
+                text = "Ring",
                 icon = Icons.Rounded.VolumeUp,
                 onClick = onPlaySound,
+                modifier = Modifier.weight(1f)
+            )
+            SecondaryButton(
+                text = "Flash",
+                icon = Icons.Rounded.FlashlightOn,
+                onClick = onFlashOnly,
+                modifier = Modifier.weight(1f)
+            )
+            SecondaryButton(
+                text = "Buzz",
+                icon = Icons.Rounded.Vibration,
+                onClick = onVibrateOnly,
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            SecondaryButton(
+                text = "Ping Now",
+                icon = Icons.Rounded.NetworkPing,
+                onClick = onPingNow,
                 modifier = Modifier.weight(1f)
             )
             SecondaryButton(

@@ -117,6 +117,28 @@ class AcousticFinderManager(private val context: Context) {
         return false
     }
 
+    fun triggerFlashOnly(requesterName: String) {
+        stopSound()
+        _isRinging.value = true
+        _activeRequester.value = "$requesterName (Flashlight)"
+        startFlashlightStrobe()
+        scope.launch {
+            delay(10_000L)
+            stopSound()
+        }
+    }
+
+    fun triggerVibrateOnly(requesterName: String) {
+        stopSound()
+        _isRinging.value = true
+        _activeRequester.value = "$requesterName (Silent Buzz)"
+        startVibrationPulse()
+        scope.launch {
+            delay(10_000L)
+            stopSound()
+        }
+    }
+
     fun stopSound() {
         escalateJob?.cancel()
         escalateJob = null
