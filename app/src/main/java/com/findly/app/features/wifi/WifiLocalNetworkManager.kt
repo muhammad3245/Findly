@@ -67,7 +67,7 @@ class WifiLocalNetworkManager(
 ) {
     private val nsdManager = context.getSystemService(Context.NSD_SERVICE) as? NsdManager
     private val wifiManager = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-    private val json = Json { ignoreUnknownKeys = true }
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     private val _result = MutableStateFlow(
         TechnologyResult(
@@ -89,6 +89,8 @@ class WifiLocalNetworkManager(
     private var discoveryListener: NsdManager.DiscoveryListener? = null
     private var discoveredHost: Pair<InetAddress, Int>? = null
     private var targetDeviceId: String? = null
+    private val resolveQueue = ArrayDeque<NsdServiceInfo>()
+    private var isResolvingNsd = false
 
     private var localNameProvider: (() -> String)? = null
     private var telemetryProvider: (() -> DeviceTelemetryPayload)? = null
@@ -145,7 +147,20 @@ class WifiLocalNetworkManager(
 
     fun startDiscovery(targetId: String?) {
         targetDeviceId = targetId
-        stopDiscovery()
+        // If we already resolved this target earlier, update discoveredHost immediately
+        if (targetId != null) {
+            val existing = _discoveredPeers.value.firstOrNull { it.deviceIdPrefix == targetId.take(8) }
+            if (existing != null) {
+                discoveredHost = existing.host to existing.port
+                _result.value = _result.value.copy(
+                    detectionStatus = DetectionStatus.DETECTED,
+                    connectionStatus = "Reachable at ${existing.host.hostAddress}:${existing.port}"
+                )
+            }
+        }
+        // Avoid Android NsdManager FAILURE_ALREADY_ACTIVE race by keeping active listener
+        if (discoveryListener != null) return
+
         if (wifiManager?.isWifiEnabled != true || nsdManager == null) {
             _result.value = TechnologyResult(
                 technology = DiscoveryTechnology.WIFI_LOCAL,
@@ -172,32 +187,7 @@ class WifiLocalNetworkManager(
                 if (!serviceInfo.serviceName.startsWith("Findly-")) return
                 val localPrefix = "Findly-${crypto.getOrCreateLocalDeviceId().take(8)}"
                 if (serviceInfo.serviceName == localPrefix) return
-
-                nsdManager?.resolveService(serviceInfo, object : NsdManager.ResolveListener {
-                    override fun onResolveFailed(si: NsdServiceInfo, errorCode: Int) {}
-                    override fun onServiceResolved(si: NsdServiceInfo) {
-                        val host = si.host ?: return
-                        val prefix = si.serviceName.removePrefix("Findly-")
-                        val peer = DiscoveredWifiPeer(si.serviceName, prefix, host, si.port)
-                        val updated = (_discoveredPeers.value.filterNot { it.serviceName == si.serviceName } + peer)
-                        _discoveredPeers.value = updated
-
-                        val expectedPrefix = targetDeviceId?.take(8)
-                        if (expectedPrefix != null && prefix == expectedPrefix) {
-                            discoveredHost = host to si.port
-                            _result.value = TechnologyResult(
-                                technology = DiscoveryTechnology.WIFI_LOCAL,
-                                detectionStatus = DetectionStatus.DETECTED,
-                                timestampMs = System.currentTimeMillis(),
-                                confidence = 0.78f,
-                                hardwareAvailability = CapabilityStatus.SUPPORTED,
-                                permissionAvailability = true,
-                                connectionStatus = "Reachable at ${host.hostAddress}:${si.port}"
-                            )
-                            targetDeviceId?.let { pingRemote(it) }
-                        }
-                    }
-                })
+                enqueueResolve(serviceInfo)
             }
 
             override fun onServiceLost(serviceInfo: NsdServiceInfo) {
@@ -207,20 +197,73 @@ class WifiLocalNetworkManager(
                 }
             }
 
-            override fun onDiscoveryStopped(serviceType: String) {}
+            override fun onDiscoveryStopped(serviceType: String) {
+                discoveryListener = null
+            }
+
             override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
+                discoveryListener = null
                 _result.value = _result.value.copy(
                     detectionStatus = DetectionStatus.ERROR,
                     errorMessage = "NSD discovery failed ($errorCode)"
                 )
             }
 
-            override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {}
+            override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {
+                discoveryListener = null
+            }
         }
         discoveryListener = listener
         runCatching {
             nsdManager?.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
         }
+    }
+
+    @Synchronized
+    private fun enqueueResolve(serviceInfo: NsdServiceInfo) {
+        if (resolveQueue.none { it.serviceName == serviceInfo.serviceName }) {
+            resolveQueue.addLast(serviceInfo)
+        }
+        processNextResolve()
+    }
+
+    @Synchronized
+    private fun processNextResolve() {
+        if (isResolvingNsd || resolveQueue.isEmpty()) return
+        val next = resolveQueue.removeFirst()
+        isResolvingNsd = true
+        nsdManager?.resolveService(next, object : NsdManager.ResolveListener {
+            override fun onResolveFailed(si: NsdServiceInfo, errorCode: Int) {
+                synchronized(this@WifiLocalNetworkManager) { isResolvingNsd = false }
+                processNextResolve()
+            }
+
+            override fun onServiceResolved(si: NsdServiceInfo) {
+                val host = si.host
+                if (host != null) {
+                    val prefix = si.serviceName.removePrefix("Findly-")
+                    val peer = DiscoveredWifiPeer(si.serviceName, prefix, host, si.port)
+                    _discoveredPeers.value = _discoveredPeers.value.filterNot { it.serviceName == si.serviceName } + peer
+
+                    val expectedPrefix = targetDeviceId?.take(8)
+                    if (expectedPrefix != null && prefix == expectedPrefix) {
+                        discoveredHost = host to si.port
+                        _result.value = TechnologyResult(
+                            technology = DiscoveryTechnology.WIFI_LOCAL,
+                            detectionStatus = DetectionStatus.DETECTED,
+                            timestampMs = System.currentTimeMillis(),
+                            confidence = 0.78f,
+                            hardwareAvailability = CapabilityStatus.SUPPORTED,
+                            permissionAvailability = true,
+                            connectionStatus = "Reachable at ${host.hostAddress}:${si.port}"
+                        )
+                        targetDeviceId?.let { pingRemote(it) }
+                    }
+                }
+                synchronized(this@WifiLocalNetworkManager) { isResolvingNsd = false }
+                processNextResolve()
+            }
+        })
     }
 
     fun stopDiscovery() {

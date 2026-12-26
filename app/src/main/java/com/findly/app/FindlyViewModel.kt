@@ -187,23 +187,23 @@ class FindlyViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch(Dispatchers.IO) {
             val secret = crypto.deriveSharedSecretHex(payload.deviceId, payload.token)
             crypto.storeSharedSecret(payload.deviceId, secret)
+            val handshakeRes = engine.wifiLocalManager.sendPairingHandshake(payload.token, payload.deviceId.take(8))
+            val mutualOk = handshakeRes.isSuccess
             val entity = PairedDeviceEntity(
                 deviceId = payload.deviceId,
                 displayName = customName.ifBlank { payload.deviceName },
                 modelName = payload.modelName,
                 pairedAtMs = System.currentTimeMillis(),
+                lastSeenMs = if (mutualOk) System.currentTimeMillis() else null,
+                lastSyncMs = if (mutualOk) System.currentTimeMillis() else null,
                 isSharingPaused = false,
                 allowLocationSharing = allowLocation,
                 allowBleDiscovery = allowBle,
                 allowWifiDiscovery = allowWifi,
                 allowSoundRequests = allowSound,
-                lastConnectionState = ConnectionState.OFFLINE
+                lastConnectionState = if (mutualOk) ConnectionState.ONLINE else ConnectionState.OFFLINE
             )
             dao.upsertDevice(entity)
-            // Also attempt 2-way handshake over local Wi-Fi so the other phone pairs automatically
-            launch {
-                engine.wifiLocalManager.sendPairingHandshake(payload.token, payload.deviceId.take(8))
-            }
             dao.insertTimelineEvent(
                 ConnectionTimelineEntity(
                     deviceId = entity.deviceId,

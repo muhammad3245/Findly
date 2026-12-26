@@ -103,7 +103,8 @@ class FindlyCrypto(context: Context) {
         val exp = prefs.getLong(KEY_ACTIVE_PAIRING_EXP, 0L)
         if (System.currentTimeMillis() > exp) return null
         val clean = codeOrToken.trim()
-        return if (clean == token || clean.equals(code, ignoreCase = true)) token else null
+        val cleanNoSpace = clean.replace(" ", "").replace("-", "")
+        return if (clean == token || cleanNoSpace.equals(code, ignoreCase = true)) token else null
     }
 
     fun encodePairingUri(payload: PairingPayload): String {
