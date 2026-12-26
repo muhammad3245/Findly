@@ -258,7 +258,9 @@ class DeviceDiscoveryEngine(
                             requesterName = device.displayName,
                             enableFlashlight = s.flashlightAlertEnabled,
                             enableHaptic = s.hapticAlertEnabled,
-                            escalating = s.escalatingChimeEnabled
+                            escalating = s.escalatingChimeEnabled,
+                            allowDndOverride = s.allowDndOverrideOnRing,
+                            sosMorse = s.sosFlashPattern
                         )
                     }
                 }

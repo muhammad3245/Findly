@@ -53,6 +53,8 @@ data class FindlyUserSettings(
     val flashlightAlertEnabled: Boolean = true,
     val hapticAlertEnabled: Boolean = true,
     val escalatingChimeEnabled: Boolean = true,
+    val allowDndOverrideOnRing: Boolean = false,
+    val sosFlashPattern: Boolean = false,
     val cloudRelayEnabled: Boolean = false,
     val cloudRelayUrl: String = ""
 )
@@ -82,6 +84,8 @@ class FindlyPreferences(private val context: Context) {
             flashlightAlertEnabled = prefs[KEY_FLASHLIGHT_ALERT] ?: true,
             hapticAlertEnabled = prefs[KEY_HAPTIC_ALERT] ?: true,
             escalatingChimeEnabled = prefs[KEY_ESCALATING_CHIME] ?: true,
+            allowDndOverrideOnRing = prefs[KEY_ALLOW_DND_OVERRIDE] ?: false,
+            sosFlashPattern = prefs[KEY_SOS_FLASH] ?: false,
             cloudRelayEnabled = prefs[KEY_CLOUD_RELAY_ENABLED] ?: false,
             cloudRelayUrl = prefs[KEY_CLOUD_RELAY_URL] ?: ""
         )
@@ -121,6 +125,8 @@ class FindlyPreferences(private val context: Context) {
             "flashlight" -> it[KEY_FLASHLIGHT_ALERT] = enabled
             "haptic" -> it[KEY_HAPTIC_ALERT] = enabled
             "escalating" -> it[KEY_ESCALATING_CHIME] = enabled
+            "dnd_override" -> it[KEY_ALLOW_DND_OVERRIDE] = enabled
+            "sos_flash" -> it[KEY_SOS_FLASH] = enabled
         }
     }
 
@@ -151,6 +157,8 @@ class FindlyPreferences(private val context: Context) {
         private val KEY_FLASHLIGHT_ALERT = booleanPreferencesKey("flashlight_alert")
         private val KEY_HAPTIC_ALERT = booleanPreferencesKey("haptic_alert")
         private val KEY_ESCALATING_CHIME = booleanPreferencesKey("escalating_chime")
+        private val KEY_ALLOW_DND_OVERRIDE = booleanPreferencesKey("allow_dnd_override")
+        private val KEY_SOS_FLASH = booleanPreferencesKey("sos_flash")
         private val KEY_CLOUD_RELAY_ENABLED = booleanPreferencesKey("cloud_relay_enabled")
         private val KEY_CLOUD_RELAY_URL = stringPreferencesKey("cloud_relay_url")
     }

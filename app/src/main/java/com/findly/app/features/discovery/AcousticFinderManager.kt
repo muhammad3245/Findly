@@ -51,25 +51,33 @@ class AcousticFinderManager(private val context: Context) {
     private var strobeJob: Job? = null
     private var escalateJob: Job? = null
     private var torchCameraId: String? = null
+    private var previousDndFilter: Int? = null
 
     fun startSoundIfAllowed(
         requesterName: String,
         enableFlashlight: Boolean = true,
         enableHaptic: Boolean = true,
-        escalating: Boolean = true
+        escalating: Boolean = true,
+        allowDndOverride: Boolean = false,
+        sosMorse: Boolean = false
     ): Boolean {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
-        // Respect Do Not Disturb
+        // Respect Do Not Disturb unless the Device owner explicitly granted Policy Access & opted in
         val dndFilter = nm.currentInterruptionFilter
         if (dndFilter != NotificationManager.INTERRUPTION_FILTER_ALL &&
             dndFilter != NotificationManager.INTERRUPTION_FILTER_UNKNOWN
         ) {
-            showAlertNotification(requesterName, dndBlocked = true)
-            return false
+            if (allowDndOverride && nm.isNotificationPolicyAccessGranted) {
+                previousDndFilter = dndFilter
+                runCatching { nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL) }
+            } else {
+                showAlertNotification(requesterName, dndBlocked = true)
+                return false
+            }
         }
-        if (am.ringerMode == AudioManager.RINGER_MODE_SILENT) {
+        if (am.ringerMode == AudioManager.RINGER_MODE_SILENT && !(allowDndOverride && nm.isNotificationPolicyAccessGranted)) {
             showAlertNotification(requesterName, dndBlocked = true)
             return false
         }
@@ -107,7 +115,7 @@ class AcousticFinderManager(private val context: Context) {
                 }
             }
             if (enableFlashlight) {
-                startFlashlightStrobe()
+                startFlashlightStrobe(sosMorse)
             }
             if (enableHaptic) {
                 startVibrationPulse()
@@ -155,10 +163,16 @@ class AcousticFinderManager(private val context: Context) {
         _isRinging.value = false
         _activeRequester.value = null
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        previousDndFilter?.let { prev ->
+            if (nm.isNotificationPolicyAccessGranted) {
+                runCatching { nm.setInterruptionFilter(prev) }
+            }
+            previousDndFilter = null
+        }
         nm.cancel(NOTIFICATION_ID)
     }
 
-    private fun startFlashlightStrobe() {
+    private fun startFlashlightStrobe(sosMorse: Boolean = false) {
         val cm = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager ?: return
         torchCameraId = runCatching {
             cm.cameraIdList.firstOrNull { id ->
@@ -167,11 +181,25 @@ class AcousticFinderManager(private val context: Context) {
         }.getOrNull() ?: return
 
         strobeJob = scope.launch(Dispatchers.Default) {
-            var on = false
-            while (isActive) {
-                on = !on
-                setTorchSafe(on)
-                delay(if (on) 220L else 380L)
+            if (sosMorse) {
+                val sosDurations = listOf(150L, 150L, 150L, 450L, 450L, 450L, 150L, 150L, 150L)
+                while (isActive) {
+                    for (d in sosDurations) {
+                        if (!isActive) break
+                        setTorchSafe(true)
+                        delay(d)
+                        setTorchSafe(false)
+                        delay(150L)
+                    }
+                    delay(700L)
+                }
+            } else {
+                var on = false
+                while (isActive) {
+                    on = !on
+                    setTorchSafe(on)
+                    delay(if (on) 220L else 380L)
+                }
             }
         }
     }

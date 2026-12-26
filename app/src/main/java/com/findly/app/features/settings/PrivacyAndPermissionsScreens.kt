@@ -181,17 +181,34 @@ fun PermissionsScreen(
             }
         )
 
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val nm = context.getSystemService(android.content.Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+        val dndGranted = nm.isNotificationPolicyAccessGranted
+
         CleanCard {
             OverlineLabel("Runtime Permission Status")
             PermissionStatusRow("Bluetooth Scan & Connect", inspector.hasBtPermissions())
             PermissionStatusRow("Fine Location (GPS / Wi-Fi RTT)", inspector.hasFineLocation())
             PermissionStatusRow("Nearby Wi-Fi Devices", inspector.hasNearbyWifiOrLocationPerm())
+            PermissionStatusRow("Do Not Disturb Access (Opt-In)", dndGranted)
             Spacer(Modifier.height(4.dp))
             PrimaryButton(
                 text = "Request All Discovery Permissions",
                 icon = Icons.Rounded.Shield,
                 onClick = { launcher.launch(runtimePermissions.toTypedArray()) }
             )
+            if (!dndGranted) {
+                SecondaryButton(
+                    text = "Grant Do Not Disturb Access",
+                    onClick = {
+                        context.startActivity(
+                            android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
+                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
 
         CleanCard(subtle = true) {

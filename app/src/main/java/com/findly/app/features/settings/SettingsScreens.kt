@@ -99,11 +99,62 @@ fun NotificationSettingsScreen(
             NotifToggle("Camera flashlight strobe", settings.flashlightAlertEnabled) {
                 vm.setAlertOption("flashlight", it)
             }
+            NotifToggle("SOS Morse code flash (... --- ...)", settings.sosFlashPattern) {
+                vm.setAlertOption("sos_flash", it)
+            }
             NotifToggle("Rhythmic haptic vibration", settings.hapticAlertEnabled) {
                 vm.setAlertOption("haptic", it)
             }
             NotifToggle("Escalating chime volume", settings.escalatingChimeEnabled) {
                 vm.setAlertOption("escalating", it)
+            }
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            val nm = ctx.getSystemService(android.content.Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+            val dndAccessGranted = nm.isNotificationPolicyAccessGranted
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        text = "Lower Do Not Disturb when ringing",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = palette.textPrimary
+                    )
+                    HelpBadge(
+                        title = "Opt-In DND Override",
+                        explanation = "Optional: When enabled AND Android's 'Do Not Disturb access' is granted by this phone's owner, Findly temporarily lowers DND while ringing and restores it as soon as you tap Stop."
+                    )
+                }
+                Switch(
+                    checked = settings.allowDndOverrideOnRing,
+                    onCheckedChange = { wantEnable ->
+                        vm.setAlertOption("dnd_override", wantEnable)
+                        if (wantEnable && !dndAccessGranted) {
+                            ctx.startActivity(
+                                android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
+                                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
+                    }
+                )
+            }
+            if (settings.allowDndOverrideOnRing && !dndAccessGranted) {
+                SecondaryButton(
+                    text = "Grant Android DND Access",
+                    onClick = {
+                        ctx.startActivity(
+                            android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
+                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
             val testScope = androidx.compose.runtime.rememberCoroutineScope()
             SecondaryButton(
@@ -113,7 +164,9 @@ fun NotificationSettingsScreen(
                         requesterName = "Self Test",
                         enableFlashlight = settings.flashlightAlertEnabled,
                         enableHaptic = settings.hapticAlertEnabled,
-                        escalating = settings.escalatingChimeEnabled
+                        escalating = settings.escalatingChimeEnabled,
+                        allowDndOverride = settings.allowDndOverrideOnRing,
+                        sosMorse = settings.sosFlashPattern
                     )
                     if (!ok) {
                         vm.showBanner("Muted by Do Not Disturb / Silent mode")
