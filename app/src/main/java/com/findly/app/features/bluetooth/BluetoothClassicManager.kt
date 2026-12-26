@@ -71,7 +71,7 @@ class BluetoothClassicManager(private val context: Context) {
             bonded.firstOrNull { it.name?.contains(hint, ignoreCase = true) == true }
         }
         val a2dpConnected = runCatching {
-            bt.getProfileConnectionState(BluetoothProfile.A2DP) == BluetoothProfile.STATE_CONNECTED
+            bt.getProfileConnectionState(BluetoothProfile.A2DP) == BluetoothAdapter.STATE_CONNECTED
         }.getOrDefault(false)
 
         _result.value = TechnologyResult(

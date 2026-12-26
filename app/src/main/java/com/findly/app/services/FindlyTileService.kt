@@ -36,6 +36,7 @@ class FindlyTileService : TileService() {
             startActivityAndCollapse(pi)
         } else {
             @Suppress("DEPRECATION")
+            @android.annotation.SuppressLint("StartActivityAndCollapseDeprecated")
             startActivityAndCollapse(intent)
         }
     }

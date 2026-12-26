@@ -392,6 +392,7 @@ private fun PermissionToggleRow(label: String, checked: Boolean, onChange: (Bool
     }
 }
 
+@androidx.annotation.OptIn(androidx.camera.core.ExperimentalGetImage::class)
 @Composable
 private fun QrCameraPreview(onQrScanned: (String) -> Unit) {
     val context = LocalContext.current

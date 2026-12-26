@@ -36,6 +36,7 @@ import com.findly.app.designsystem.OverlineLabel
 import com.findly.app.designsystem.PillTone
 import com.findly.app.designsystem.SecondaryButton
 import com.findly.app.designsystem.StatusPill
+import kotlinx.coroutines.launch
 
 @Composable
 fun NotificationSettingsScreen(
@@ -104,6 +105,7 @@ fun NotificationSettingsScreen(
             NotifToggle("Escalating chime volume", settings.escalatingChimeEnabled) {
                 vm.setAlertOption("escalating", it)
             }
+            val testScope = androidx.compose.runtime.rememberCoroutineScope()
             SecondaryButton(
                 text = "Test Alert on This Phone (3s)",
                 onClick = {
@@ -113,7 +115,14 @@ fun NotificationSettingsScreen(
                         enableHaptic = settings.hapticAlertEnabled,
                         escalating = settings.escalatingChimeEnabled
                     )
-                    if (!ok) vm.showBanner("Muted by Do Not Disturb / Silent mode")
+                    if (!ok) {
+                        vm.showBanner("Muted by Do Not Disturb / Silent mode")
+                    } else {
+                        testScope.launch {
+                            kotlinx.coroutines.delay(3000L)
+                            vm.engine.acousticFinder.stopSound()
+                        }
+                    }
                 },
                 modifier = Modifier.fillMaxWidth()
             )
